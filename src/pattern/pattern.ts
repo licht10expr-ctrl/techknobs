@@ -4,22 +4,25 @@
  * 文法 (このアプリで対応する範囲):
  *   Pattern := Token (whitespace Token)*
  *   Token   := "~"                 (rest)
- *            | Name ("*" Int)?     (hit, 任意で "*N" 連打)
+ *            | Name ("*" Int)?     (hit, 任意で "*N" 連打。Name は負号を含んでよい)
  *            | "[" Pattern "]"     (グループ = 1 ステップ枠をさらに等分割)
+ *            | "<" Pattern ">"     (交互 = 1 ステップ枠の中身をサイクルごとに切り替え)
  *
  * 例:
  *   "bd ~ bd ~"   -> 4ステップ、1番目と3番目にヒット
  *   "bd*4"        -> 1ステップ枠を4等分してすべてヒット
  *   "[x ~ x x]"   -> 1ステップ枠を4等分し、ヒット/レスト/ヒット/ヒット
+ *   "<5 3>"       -> 1サイクル目は 5、2サイクル目は 3、3サイクル目はまた5…と交互に鳴る
  *
- * どの名前 (bd, hh, x, ...) を書いてもそのパートの音が鳴る。名前自体は
- * 表示上のラベルとしてのみ保持する。
+ * どの名前 (bd, hh, x, 0, -2, ...) を書いてもそのパートの音が鳴る。名前自体は
+ * 表示上のラベルとしてのみ保持する (メロディパートでは整数のスケール度数として解釈される)。
  */
 
 export type PatternNode =
   | { type: "rest" }
   | { type: "hit"; label: string }
-  | { type: "group"; children: PatternNode[] };
+  | { type: "group"; children: PatternNode[] }
+  | { type: "alt"; options: PatternNode[] };
 
 export type Pattern = PatternNode[];
 
@@ -48,11 +51,11 @@ export function tryParsePattern(source: string): Pattern | null {
 }
 
 function tokenize(source: string): string[] {
-  // "[" "]" は独立トークン、それ以外の空白区切りの連なりは1トークン。
+  // "[" "]" "<" ">" は独立トークン、それ以外の空白区切りの連なりは1トークン。
   const out: string[] = [];
   let buf = "";
   for (const ch of source) {
-    if (ch === "[" || ch === "]") {
+    if (ch === "[" || ch === "]" || ch === "<" || ch === ">") {
       if (buf.length > 0) {
         out.push(buf);
         buf = "";
@@ -71,10 +74,12 @@ function tokenize(source: string): string[] {
   return out;
 }
 
+const CLOSERS = new Set(["]", ">"]);
+
 function parseSequence(tokens: string[]): { nodes: PatternNode[]; rest: string[] } {
   const nodes: PatternNode[] = [];
   let rest = tokens;
-  while (rest.length > 0 && rest[0] !== "]") {
+  while (rest.length > 0 && !CLOSERS.has(rest[0])) {
     const result = parseToken(rest);
     nodes.push(result.node);
     rest = result.rest;
@@ -84,24 +89,29 @@ function parseSequence(tokens: string[]): { nodes: PatternNode[]; rest: string[]
 
 function parseToken(tokens: string[]): { node: PatternNode; rest: string[] } {
   const [head, ...tail] = tokens;
-  if (head === "[") {
+  if (head === "[" || head === "<") {
+    const closer = head === "[" ? "]" : ">";
     const { nodes, rest } = parseSequence(tail);
-    if (rest[0] !== "]") {
-      throw new PatternParseError("unterminated group: missing ']'");
+    if (rest[0] !== closer) {
+      throw new PatternParseError(`unterminated group: missing '${closer}'`);
     }
     if (nodes.length === 0) {
-      throw new PatternParseError("empty group '[]'");
+      throw new PatternParseError(`empty group '${head}${closer}'`);
     }
-    return { node: { type: "group", children: nodes }, rest: rest.slice(1) };
+    const node: PatternNode =
+      head === "["
+        ? { type: "group", children: nodes }
+        : { type: "alt", options: nodes };
+    return { node, rest: rest.slice(1) };
   }
-  if (head === "]") {
-    throw new PatternParseError("unexpected ']'");
+  if (head === "]" || head === ">") {
+    throw new PatternParseError(`unexpected '${head}'`);
   }
   if (head === "~") {
     return { node: { type: "rest" }, rest: tail };
   }
 
-  const repeatMatch = head.match(/^([^*\s]+)\*(\d+)$/);
+  const repeatMatch = head.match(/^(-?[A-Za-z0-9_]+)\*(\d+)$/);
   if (repeatMatch) {
     const [, label, countStr] = repeatMatch;
     const count = parseInt(countStr, 10);
@@ -113,7 +123,7 @@ function parseToken(tokens: string[]): { node: PatternNode; rest: string[] } {
     return { node: { type: "group", children }, rest: tail };
   }
 
-  if (!/^[A-Za-z0-9_]+$/.test(head)) {
+  if (!/^-?[A-Za-z0-9_]+$/.test(head)) {
     throw new PatternParseError(`invalid token "${head}"`);
   }
   return { node: { type: "hit", label: head }, rest: tail };
@@ -144,6 +154,8 @@ function stringifyNode(node: PatternNode): string {
       }
       return `[${node.children.map(stringifyNode).join(" ")}]`;
     }
+    case "alt":
+      return `<${node.options.map(stringifyNode).join(" ")}>`;
   }
 }
 
@@ -157,29 +169,37 @@ export interface FlatHit {
   label: string;
 }
 
-export function flattenPattern(pattern: Pattern): FlatHit[] {
-  return flattenNodes(pattern, 0, 1);
+/**
+ * cycle (何サイクル目か、0始まり) を渡すと `<a b>` の交互要素がサイクルごとに
+ * 正しく切り替わる。省略時は 0 固定 (既存呼び出し元との後方互換用)。
+ */
+export function flattenPattern(pattern: Pattern, cycle = 0): FlatHit[] {
+  return flattenNodes(pattern, 0, 1, cycle);
 }
 
-function flattenNodes(nodes: PatternNode[], start: number, duration: number): FlatHit[] {
+function flattenNodes(nodes: PatternNode[], start: number, duration: number, cycle: number): FlatHit[] {
   if (nodes.length === 0) return [];
   const slice = duration / nodes.length;
   const hits: FlatHit[] = [];
   nodes.forEach((node, i) => {
     const slotStart = start + i * slice;
-    hits.push(...flattenNode(node, slotStart, slice));
+    hits.push(...flattenNode(node, slotStart, slice, cycle));
   });
   return hits;
 }
 
-function flattenNode(node: PatternNode, start: number, duration: number): FlatHit[] {
+function flattenNode(node: PatternNode, start: number, duration: number, cycle: number): FlatHit[] {
   switch (node.type) {
     case "rest":
       return [];
     case "hit":
       return [{ start, duration, label: node.label }];
     case "group":
-      return flattenNodes(node.children, start, duration);
+      return flattenNodes(node.children, start, duration, cycle);
+    case "alt": {
+      const index = ((cycle % node.options.length) + node.options.length) % node.options.length;
+      return flattenNode(node.options[index], start, duration, cycle);
+    }
   }
 }
 

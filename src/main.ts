@@ -1,15 +1,33 @@
 import "./styles.css";
 import { AudioEngine } from "./audio/engine";
-import { createDefaultState, Store } from "./state/store";
+import { createDefaultState, Store, type PartId } from "./state/store";
 import { MasterPanel } from "./ui/masterPanel";
 import { PartPanel } from "./ui/partPanel";
+import { KeyPanel } from "./ui/keyPanel";
 
 const ACCENT_CLASS: Record<string, string> = {
   kick: "part-panel--kick",
   hat: "part-panel--hat",
   bass: "part-panel--bass",
   noise: "part-panel--noise",
+  melody: "part-panel--melody",
 };
+
+/** ミュート(1-5)/ソロ(Shift+1-5) のキーボードショートカット割り当て。 */
+const MUTE_SOLO_KEYS: Record<string, PartId> = {
+  Digit1: "kick",
+  Digit2: "hat",
+  Digit3: "bass",
+  Digit4: "noise",
+  Digit5: "melody",
+};
+
+function isTypingTarget(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null;
+  if (!el) return false;
+  const tag = el.tagName;
+  return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || el.isContentEditable;
+}
 
 function main(): void {
   const app = document.querySelector<HTMLDivElement>("#app");
@@ -27,6 +45,7 @@ function main(): void {
   header.append(title, subtitle);
 
   const masterPanel = new MasterPanel(store, engine);
+  const keyPanel = new KeyPanel(store, engine);
 
   const partsGrid = document.createElement("div");
   partsGrid.className = "parts-grid";
@@ -38,10 +57,15 @@ function main(): void {
   });
   const panelsById = new Map(partPanels);
 
-  app.append(header, masterPanel.el, partsGrid);
+  app.append(header, masterPanel.el, keyPanel.el, partsGrid);
 
   // ノブ/パターンが変わったら、音を止めずに AudioParam へ即時反映する。
-  store.subscribe(() => engine.applyContinuousParams());
+  // ミュート/ソロの表示も、キーボードショートカット等からの変更に追従させる。
+  store.subscribe(() => {
+    engine.applyContinuousParams();
+    for (const panel of panelsById.values()) panel.refreshLiveState();
+    keyPanel.refreshLiveState();
+  });
 
   // 再生中のステップをパッド上でハイライトし、リズムが見た目でも分かるようにする。
   engine.onStep((hits) => {
@@ -53,6 +77,35 @@ function main(): void {
       const stepMs = ((60 / bpm) * 4 * 1000) / Math.max(1, hit.stepCount);
       const flashMs = Math.max(60, stepMs * 0.8);
       setTimeout(() => panelsById.get(hit.partId)?.flashStep(hit.stepIndex, flashMs), delayMs);
+    }
+  });
+
+  // PCキーボードでのライブ演奏 + ショートカット (スペース=再生/停止, 1-5=ミュート,
+  // Shift+1-5=ソロ, Z/X=ライブ演奏オクターブ上下)。文字入力中は無効化する。
+  window.addEventListener("keydown", (e) => {
+    if (isTypingTarget(e.target) || e.repeat) return;
+
+    if (e.code === "Space") {
+      e.preventDefault();
+      void masterPanel.togglePlay();
+      return;
+    }
+    if (e.code === "KeyZ") {
+      store.setOctaveShift(store.state.live.octaveShift - 1);
+      return;
+    }
+    if (e.code === "KeyX") {
+      store.setOctaveShift(store.state.live.octaveShift + 1);
+      return;
+    }
+    const muteSoloTarget = MUTE_SOLO_KEYS[e.code];
+    if (muteSoloTarget) {
+      if (e.shiftKey) store.toggleSolo(muteSoloTarget);
+      else store.toggleMute(muteSoloTarget);
+      return;
+    }
+    if (keyPanel.handleKeyCode(e.code)) {
+      e.preventDefault();
     }
   });
 }

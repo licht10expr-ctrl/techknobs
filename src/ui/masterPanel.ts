@@ -7,6 +7,8 @@ const PERCENT = (v: number) => `${Math.round(v * 100)}%`;
 export class MasterPanel {
   readonly el: HTMLElement;
   private readonly playButton: HTMLButtonElement;
+  private readonly liveModeBtn: HTMLButtonElement;
+  private readonly quantizeBtn: HTMLButtonElement;
 
   constructor(private readonly store: Store, private readonly engine: AudioEngine) {
     const master = store.state.master;
@@ -25,13 +27,41 @@ export class MasterPanel {
     knobRow.append(
       this.makeKnob("BPM", "bpm", master.bpm, 60, 180, (v) => Math.round(v).toString()),
       this.makeKnob("スウィング", "swing", master.swing, 0, 0.5, PERCENT),
+      this.makeKnob("マスター音量", "masterVolume", master.masterVolume, 0, 1, PERCENT),
       this.makeKnob("マスターフィルター", "filterCutoff", master.filterCutoff, 0, 1, PERCENT),
       this.makeKnob("フィルターレゾナンス", "filterResonance", master.filterResonance, 0, 1, PERCENT),
       this.makeKnob("ディレイ", "delaySend", master.delaySend, 0, 1, PERCENT),
       this.makeKnob("リバーブ", "reverbSend", master.reverbSend, 0, 1, PERCENT),
     );
 
-    this.el.append(this.playButton, knobRow);
+    const liveRow = document.createElement("div");
+    liveRow.className = "live-controls-row";
+
+    this.quantizeBtn = document.createElement("button");
+    this.quantizeBtn.type = "button";
+    this.quantizeBtn.className = "ghost-button toggle-button";
+    this.quantizeBtn.addEventListener("click", () => {
+      this.store.setQuantize(!this.store.state.live.quantize);
+      this.syncToggleLabels();
+    });
+
+    this.liveModeBtn = document.createElement("button");
+    this.liveModeBtn.type = "button";
+    this.liveModeBtn.className = "ghost-button toggle-button";
+    this.liveModeBtn.addEventListener("click", () => void this.toggleLiveMode());
+
+    liveRow.append(this.quantizeBtn, this.liveModeBtn);
+
+    const outputRow = document.createElement("div");
+    outputRow.className = "output-device-row";
+    void this.setupOutputDeviceUI(outputRow);
+
+    const limiterNote = document.createElement("p");
+    limiterNote.className = "fallback-note";
+    limiterNote.textContent = "マスターにはスピーカー保護用のリミッターが常時かかっています。";
+
+    this.el.append(this.playButton, knobRow, liveRow, outputRow, limiterNote);
+    this.syncToggleLabels();
   }
 
   private makeKnob(
@@ -55,7 +85,7 @@ export class MasterPanel {
     return knob.el;
   }
 
-  private async togglePlay(): Promise<void> {
+  async togglePlay(): Promise<void> {
     if (this.store.state.playing) {
       this.engine.stop();
     } else {
@@ -64,9 +94,83 @@ export class MasterPanel {
     this.updatePlayLabel();
   }
 
-  private updatePlayLabel(): void {
+  updatePlayLabel(): void {
     const playing = this.store.state.playing;
     this.playButton.textContent = playing ? "■ 停止" : "▶ 再生";
     this.playButton.classList.toggle("play-button--active", playing);
+  }
+
+  private async toggleLiveMode(): Promise<void> {
+    const next = !this.store.state.live.liveMode;
+    this.store.setLiveMode(next);
+    document.body.classList.toggle("live-mode", next);
+    try {
+      if (next && document.documentElement.requestFullscreen) {
+        await document.documentElement.requestFullscreen();
+      } else if (!next && document.fullscreenElement) {
+        await document.exitFullscreen();
+      }
+    } catch {
+      // フルスクリーンが拒否/非対応でも、大型コントロール表示自体は続行する。
+    }
+    this.syncToggleLabels();
+  }
+
+  private syncToggleLabels(): void {
+    const quantizeOn = this.store.state.live.quantize;
+    this.quantizeBtn.textContent = `クオンタイズ: ${quantizeOn ? "ON" : "OFF"}`;
+    this.quantizeBtn.classList.toggle("toggle-button--on", quantizeOn);
+
+    const liveModeOn = this.store.state.live.liveMode;
+    this.liveModeBtn.textContent = liveModeOn ? "ライブモード: ON" : "ライブモード";
+    this.liveModeBtn.classList.toggle("toggle-button--on", liveModeOn);
+  }
+
+  private async setupOutputDeviceUI(container: HTMLElement): Promise<void> {
+    const canEnumerate = typeof navigator !== "undefined" && !!navigator.mediaDevices?.enumerateDevices;
+    if (!this.engine.supportsOutputDeviceSelection() || !canEnumerate) {
+      const note = document.createElement("p");
+      note.className = "fallback-note";
+      note.textContent =
+        "このブラウザは出力デバイスの切り替え(setSinkId)に対応していません。OS側の既定の出力デバイスが使われます。";
+      container.appendChild(note);
+      return;
+    }
+
+    const select = document.createElement("select");
+    select.className = "dark-select";
+    select.setAttribute("aria-label", "出力デバイス");
+    select.addEventListener("change", () => {
+      void this.engine.setOutputDevice(select.value || null);
+    });
+
+    const refreshBtn = document.createElement("button");
+    refreshBtn.type = "button";
+    refreshBtn.className = "ghost-button";
+    refreshBtn.textContent = "出力デバイス更新";
+    refreshBtn.addEventListener("click", () => void this.refreshOutputDevices(select));
+
+    container.append(select, refreshBtn);
+    await this.refreshOutputDevices(select);
+  }
+
+  private async refreshOutputDevices(select: HTMLSelectElement): Promise<void> {
+    const devices = await this.engine.listOutputDevices();
+    const previous = select.value;
+    select.innerHTML = "";
+
+    const defaultOption = document.createElement("option");
+    defaultOption.value = "";
+    defaultOption.textContent = "既定のスピーカー";
+    select.appendChild(defaultOption);
+
+    devices.forEach((device, i) => {
+      const opt = document.createElement("option");
+      opt.value = device.deviceId;
+      opt.textContent = device.label || `出力デバイス ${i + 1}`;
+      select.appendChild(opt);
+    });
+
+    if (devices.some((d) => d.deviceId === previous)) select.value = previous;
   }
 }

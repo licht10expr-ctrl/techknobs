@@ -7,6 +7,8 @@ export interface TriggerParams {
   decay: number;
   /** アクセント等、将来の拡張用に 0..1 の強さを渡せるようにしておく。 */
   velocity?: number;
+  /** Hz。ピッチを持つパート (ベース/メロディ) で、キー/スケールから計算した周波数を渡す。 */
+  frequency?: number;
 }
 
 const noiseBufferCache = new WeakMap<AudioContext, AudioBuffer>();
@@ -95,7 +97,7 @@ export function triggerBass(ctx: AudioContext, destination: AudioNode, time: num
 
   const osc = ctx.createOscillator();
   osc.type = "sawtooth";
-  osc.frequency.value = 55; // A1 固定ノート (シンプルなワンノートアシッドライン)
+  osc.frequency.value = p.frequency ?? 55; // キーのルート音 (未指定時は A1 にフォールバック)
 
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
@@ -114,6 +116,41 @@ export function triggerBass(ctx: AudioContext, destination: AudioNode, time: num
 
   osc.start(time);
   scheduleStop(osc, time + decaySec + 0.05);
+}
+
+/** メロディ/リード/アルペジオ用シンセ: 2つの微デチューンしたオシレーターでプラック感を出す。 */
+export function triggerMelody(ctx: AudioContext, destination: AudioNode, time: number, p: TriggerParams): void {
+  const decaySec = mapDecay("melody", p.decay);
+  const velocity = p.velocity ?? 1;
+  const freq = p.frequency ?? 440;
+
+  const osc1 = ctx.createOscillator();
+  osc1.type = "sawtooth";
+  osc1.frequency.value = freq;
+
+  const osc2 = ctx.createOscillator();
+  osc2.type = "square";
+  osc2.frequency.value = freq * 1.003; // わずかにデチューンして厚みを出す
+
+  const filter = ctx.createBiquadFilter();
+  filter.type = "lowpass";
+  filter.frequency.value = mapCutoff("melody", p.cutoff);
+  filter.Q.value = mapResonance("melody", p.resonance);
+
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(0.0001, time);
+  gain.gain.exponentialRampToValueAtTime(Math.max(0.001, velocity * 0.8), time + 0.008);
+  gain.gain.exponentialRampToValueAtTime(0.0001, time + decaySec);
+
+  osc1.connect(filter);
+  osc2.connect(filter);
+  filter.connect(gain);
+  gain.connect(destination);
+
+  osc1.start(time);
+  osc2.start(time);
+  scheduleStop(osc1, time + decaySec + 0.05);
+  scheduleStop(osc2, time + decaySec + 0.05);
 }
 
 /** ノイズテクスチャ/ライザー: 長めのノイズにバンドパスとスローアタックをかけて質感を出す。 */
@@ -158,6 +195,7 @@ export const TRIGGERS: Record<PartKind, TriggerFn> = {
   hat: triggerHat,
   bass: triggerBass,
   noise: triggerNoiseTexture,
+  melody: triggerMelody,
 };
 
 /** マスターリバーブ用のインパルスレスポンスを合成する (外部サンプル不使用)。 */

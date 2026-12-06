@@ -3,13 +3,14 @@
  * パートごとに気持ちいい値域を変えている。
  */
 
-export type PartKind = "kick" | "hat" | "bass" | "noise";
+export type PartKind = "kick" | "hat" | "bass" | "noise" | "melody";
 
 const CUTOFF_RANGE_HZ: Record<PartKind, [number, number]> = {
   kick: [40, 2000],
   hat: [800, 16000],
   bass: [80, 6000],
   noise: [100, 9000],
+  melody: [300, 9000],
 };
 
 const RESONANCE_RANGE: Record<PartKind, [number, number]> = {
@@ -17,6 +18,7 @@ const RESONANCE_RANGE: Record<PartKind, [number, number]> = {
   hat: [0.3, 12],
   bass: [0.5, 24],
   noise: [0.3, 14],
+  melody: [0.3, 16],
 };
 
 const DECAY_RANGE_SEC: Record<PartKind, [number, number]> = {
@@ -24,6 +26,7 @@ const DECAY_RANGE_SEC: Record<PartKind, [number, number]> = {
   hat: [0.02, 0.35],
   bass: [0.05, 1.0],
   noise: [0.15, 4.0],
+  melody: [0.05, 0.9],
 };
 
 function lerpLog(min: number, max: number, t: number): number {

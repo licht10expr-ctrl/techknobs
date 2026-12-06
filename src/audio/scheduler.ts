@@ -17,6 +17,8 @@ export interface ScheduledHit<TId extends string = string> {
   /** パターン中のトップレベルステップ番号 (ステップパッドのハイライト用)。 */
   stepIndex: number;
   stepCount: number;
+  /** このヒットが占める長さ (秒)。アルペジオ展開など発音時間に依存する処理に使う。 */
+  durationSec: number;
 }
 
 export interface ScheduleCycleParams<TId extends string = string> {
@@ -39,7 +41,7 @@ export function scheduleCycle<TId extends string = string>(
   for (const part of parts) {
     const stepCount = Math.max(1, topLevelStepCount(part.pattern));
     const stepDuration = cycleDuration / stepCount;
-    const flat = flattenPattern(part.pattern);
+    const flat = flattenPattern(part.pattern, cycleIndex);
 
     for (const hit of flat) {
       if (part.density < 1 && random() > part.density) continue;
@@ -50,7 +52,15 @@ export function scheduleCycle<TId extends string = string>(
         time += swing * stepDuration;
       }
 
-      hits.push({ partId: part.id, time, label: hit.label, cycle: cycleIndex, stepIndex, stepCount });
+      hits.push({
+        partId: part.id,
+        time,
+        label: hit.label,
+        cycle: cycleIndex,
+        stepIndex,
+        stepCount,
+        durationSec: hit.duration * cycleDuration,
+      });
     }
   }
 

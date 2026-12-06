@@ -1,30 +1,39 @@
 import { mapDelayTime, mapMasterCutoff, mapMasterResonance } from "./params";
 import { LookaheadScheduler, type PartPatternSource, type ScheduledHit } from "./scheduler";
 import { createReverbImpulse, TRIGGERS } from "./synth";
+import { expandArpeggio } from "../music/arpeggiator";
+import { bassRootFreq, degreeToMidi, midiToFreq } from "../music/scale";
 import type { PartId, Store } from "../state/store";
 
 const LOOKAHEAD_SEC = 0.15;
 const TICK_MS = 25;
 const SMOOTH_TIME = 0.015;
+/** ライブ演奏のノート/パターン編集反映の最小レイテンシ (AudioParam/音源生成の猶予)。 */
+const LIVE_NOTE_LATENCY_SEC = 0.02;
 
 interface PartNodes {
   output: GainNode;
   send: GainNode;
 }
 
+type SinkSupportingContext = AudioContext & { setSinkId?: (id: string) => Promise<void> };
+
 /**
- * AudioContext のグラフ構築、先読みスケジューラの駆動、ノブ変更の即時反映を担当する。
+ * AudioContext のグラフ構築、先読みスケジューラの駆動、ノブ変更の即時反映、
+ * ライブ演奏 (鍵盤/PCキーボード) の発音を担当する。
  *
  * グラフ構成:
- *   part.output (volume) --dry--------------------> masterFilter -> masterGain -> destination
- *                         --send(delay/reverbへ)--> fxBus -> delay系 ----> masterFilter
- *                                                          -> reverb系 --> masterFilter
+ *   part.output (volume, mute/solo込み) --dry--------> masterFilter -> masterGain -> limiter -> destination
+ *                                        --send-------> fxBus -> delay系 ----> masterFilter
+ *                                                             -> reverb系 --> masterFilter
+ * limiter は常時オンのコンプレッサーで、スピーカーを保護する安全弁として機能する。
  */
 export class AudioEngine {
   private ctx: AudioContext | null = null;
   private partNodes: Partial<Record<PartId, PartNodes>> = {};
   private masterFilter: BiquadFilterNode | null = null;
   private masterGain: GainNode | null = null;
+  private limiter: DynamicsCompressorNode | null = null;
   private delayNode: DelayNode | null = null;
   private delayFeedback: GainNode | null = null;
   private delayWet: GainNode | null = null;
@@ -33,6 +42,8 @@ export class AudioEngine {
   private scheduler: LookaheadScheduler<PartId> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private stepListeners = new Set<(hits: ScheduledHit<PartId>[]) => void>();
+  /** scheduler.start() に渡した絶対時刻。ライブ入力のクオンタイズの基準点(拍の起点)になる。 */
+  private cycleAnchorTime: number | null = null;
 
   constructor(private readonly store: Store) {}
 
@@ -44,15 +55,25 @@ export class AudioEngine {
   private ensureContext(): AudioContext {
     if (this.ctx) return this.ctx;
 
-    const ctx = new AudioContext();
+    const ctx = new AudioContext({ latencyHint: "interactive" });
     this.ctx = ctx;
 
     const masterFilter = ctx.createBiquadFilter();
     masterFilter.type = "lowpass";
     const masterGain = ctx.createGain();
-    masterGain.gain.value = 0.9;
+    masterGain.gain.value = this.store.state.master.masterVolume;
+
+    // スピーカー保護用の常時オンリミッター。ユーザーがノブを振り切っても耳とスピーカーを守る。
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -6;
+    limiter.knee.value = 0;
+    limiter.ratio.value = 20;
+    limiter.attack.value = 0.003;
+    limiter.release.value = 0.25;
+
     masterFilter.connect(masterGain);
-    masterGain.connect(ctx.destination);
+    masterGain.connect(limiter);
+    limiter.connect(ctx.destination);
 
     const fxBus = ctx.createGain();
     fxBus.gain.value = 1;
@@ -84,6 +105,7 @@ export class AudioEngine {
 
     this.masterFilter = masterFilter;
     this.masterGain = masterGain;
+    this.limiter = limiter;
     this.fxBus = fxBus;
     this.delayNode = delayNode;
     this.delayFeedback = delayFeedback;
@@ -121,16 +143,49 @@ export class AudioEngine {
   private handleScheduledHits(hits: ScheduledHit<PartId>[]): void {
     const ctx = this.ctx;
     if (!ctx) return;
+    const key = this.store.state.key;
+
     for (const hit of hits) {
       const nodes = this.partNodes[hit.partId];
       const trigger = TRIGGERS[hit.partId];
-      const params = this.store.state.parts[hit.partId]?.params;
-      if (!nodes || !trigger || !params) continue;
-      trigger(ctx, nodes.output, hit.time, {
-        cutoff: params.cutoff,
-        resonance: params.resonance,
-        decay: params.decay,
-      });
+      const partState = this.store.state.parts[hit.partId];
+      if (!nodes || !trigger || !partState) continue;
+      const { cutoff, resonance, decay } = partState.params;
+      const base = { cutoff, resonance, decay };
+
+      if (hit.partId === "bass") {
+        trigger(ctx, nodes.output, hit.time, { ...base, frequency: bassRootFreq(key, 2) });
+        continue;
+      }
+
+      if (hit.partId === "melody") {
+        const degree = parseInt(hit.label, 10);
+        // パース不能なラベルは安全側に倒して無音にする (間違った音を鳴らさない)。
+        if (Number.isNaN(degree)) continue;
+        const baseMidi = degreeToMidi(key, degree);
+        const arp = partState.arp;
+
+        if (arp?.enabled) {
+          const notes = expandArpeggio({
+            startTime: hit.time,
+            duration: hit.durationSec,
+            rate: arp.rate,
+            mode: arp.mode,
+            range: arp.octaveRange,
+          });
+          for (const note of notes) {
+            trigger(ctx, nodes.output, note.time, {
+              ...base,
+              frequency: midiToFreq(baseMidi + 12 * note.octaveOffset),
+            });
+          }
+        } else {
+          trigger(ctx, nodes.output, hit.time, { ...base, frequency: midiToFreq(baseMidi) });
+        }
+        continue;
+      }
+
+      trigger(ctx, nodes.output, hit.time, base);
     }
     for (const listener of this.stepListeners) listener(hits);
   }
@@ -146,14 +201,16 @@ export class AudioEngine {
       const nodes = this.partNodes[id];
       if (!nodes) continue;
       const p = parts[id].params;
-      nodes.output.gain.setTargetAtTime(p.volume, now, SMOOTH_TIME);
-      nodes.send.gain.setTargetAtTime(p.send, now, SMOOTH_TIME);
+      const audible = this.store.isPartAudible(id);
+      nodes.output.gain.setTargetAtTime(audible ? p.volume : 0, now, SMOOTH_TIME);
+      nodes.send.gain.setTargetAtTime(audible ? p.send : 0, now, SMOOTH_TIME);
     }
 
     if (this.masterFilter) {
       this.masterFilter.frequency.setTargetAtTime(mapMasterCutoff(master.filterCutoff), now, SMOOTH_TIME);
       this.masterFilter.Q.setTargetAtTime(mapMasterResonance(master.filterResonance), now, SMOOTH_TIME);
     }
+    if (this.masterGain) this.masterGain.gain.setTargetAtTime(master.masterVolume, now, SMOOTH_TIME);
     if (this.delayWet) this.delayWet.gain.setTargetAtTime(master.delaySend * 0.9, now, SMOOTH_TIME);
     if (this.reverbWet) this.reverbWet.gain.setTargetAtTime(master.reverbSend * 0.9, now, SMOOTH_TIME);
     if (this.delayNode) this.delayNode.delayTime.setTargetAtTime(mapDelayTime(master.bpm), now, SMOOTH_TIME);
@@ -163,7 +220,9 @@ export class AudioEngine {
     const ctx = this.ensureContext();
     if (ctx.state === "suspended") await ctx.resume();
     this.applyContinuousParams();
-    this.scheduler!.start(ctx.currentTime + 0.05);
+    const anchor = ctx.currentTime + 0.05;
+    this.cycleAnchorTime = anchor;
+    this.scheduler!.start(anchor);
     this.store.setPlaying(true);
     if (this.timer === null) {
       this.timer = setInterval(() => this.scheduler?.tick(this.ctx!.currentTime), TICK_MS);
@@ -173,10 +232,67 @@ export class AudioEngine {
   stop(): void {
     this.scheduler?.stop();
     this.store.setPlaying(false);
+    this.cycleAnchorTime = null;
     if (this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;
     }
+  }
+
+  /** 次の16分音符の頭に量子化した絶対時刻を返す (再生中かつクオンタイズONのときのみ)。 */
+  private quantizeTime(time: number): number {
+    if (!this.store.state.live.quantize || !this.store.state.playing || this.cycleAnchorTime === null) {
+      return time;
+    }
+    const bpm = Math.max(1, this.store.state.master.bpm);
+    const sixteenth = 60 / bpm / 4;
+    const elapsed = time - this.cycleAnchorTime;
+    const steps = Math.ceil(elapsed / sixteenth - 1e-9);
+    return this.cycleAnchorTime + steps * sixteenth;
+  }
+
+  /**
+   * ライブ鍵盤/PCキーボードからのその場演奏。スケール度数を直接受け取るので、
+   * どんな整数を渡しても必ずスケール内の音が鳴る。
+   */
+  async playLiveNote(degree: number, octaveShiftOverride?: number): Promise<void> {
+    const ctx = this.ensureContext();
+    if (ctx.state === "suspended") await ctx.resume();
+
+    const nodes = this.partNodes.melody;
+    const partState = this.store.state.parts.melody;
+    if (!nodes || !partState) return;
+
+    const octaveShift = octaveShiftOverride ?? this.store.state.live.octaveShift;
+    const baseMidi = degreeToMidi(this.store.state.key, degree) + 12 * octaveShift;
+    const freq = midiToFreq(baseMidi);
+    const time = this.quantizeTime(ctx.currentTime + LIVE_NOTE_LATENCY_SEC);
+
+    TRIGGERS.melody(ctx, nodes.output, time, {
+      cutoff: partState.params.cutoff,
+      resonance: partState.params.resonance,
+      decay: partState.params.decay,
+      frequency: freq,
+    });
+  }
+
+  /** setSinkId (出力デバイス切り替え) にブラウザが対応しているか。 */
+  supportsOutputDeviceSelection(): boolean {
+    return typeof AudioContext !== "undefined" && "setSinkId" in AudioContext.prototype;
+  }
+
+  async listOutputDevices(): Promise<MediaDeviceInfo[]> {
+    if (!navigator.mediaDevices?.enumerateDevices) return [];
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    return devices.filter((d) => d.kind === "audiooutput");
+  }
+
+  async setOutputDevice(deviceId: string | null): Promise<void> {
+    const ctx = this.ctx as SinkSupportingContext | null;
+    if (ctx && typeof ctx.setSinkId === "function") {
+      await ctx.setSinkId(deviceId ?? "default");
+    }
+    this.store.setOutputDeviceId(deviceId);
   }
 
   get audioContext(): AudioContext | null {

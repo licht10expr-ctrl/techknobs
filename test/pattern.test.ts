@@ -61,6 +61,34 @@ describe("parsePattern", () => {
     expect(tryParsePattern("[[[")).toBeNull();
     expect(tryParsePattern("bd ~ bd")).not.toBeNull();
   });
+
+  it("parses negative-number hit labels for scale degrees", () => {
+    const pattern = parsePattern("0 -2 ~ 7");
+    expect(pattern).toEqual([
+      { type: "hit", label: "0" },
+      { type: "hit", label: "-2" },
+      { type: "rest" },
+      { type: "hit", label: "7" },
+    ]);
+  });
+
+  it("parses alternation groups like <5 3>", () => {
+    const pattern = parsePattern("0 2 4 ~ 7 <5 3>");
+    expect(topLevelStepCount(pattern)).toBe(6);
+    expect(pattern[5]).toEqual({
+      type: "alt",
+      options: [
+        { type: "hit", label: "5" },
+        { type: "hit", label: "3" },
+      ],
+    });
+  });
+
+  it("throws on unterminated or stray alternation brackets", () => {
+    expect(() => parsePattern("<5 3")).toThrow(PatternParseError);
+    expect(() => parsePattern("5 3>")).toThrow(PatternParseError);
+    expect(() => parsePattern("<>")).toThrow(PatternParseError);
+  });
 });
 
 describe("flattenPattern", () => {
@@ -88,6 +116,25 @@ describe("flattenPattern", () => {
       { start: 0.5, duration: 0.5, label: "hh" },
     ]);
   });
+
+  it("picks the alternation option matching the current cycle, cycling back around", () => {
+    const pattern = parsePattern("<5 3 7>");
+    expect(flattenPattern(pattern, 0).map((h) => h.label)).toEqual(["5"]);
+    expect(flattenPattern(pattern, 1).map((h) => h.label)).toEqual(["3"]);
+    expect(flattenPattern(pattern, 2).map((h) => h.label)).toEqual(["7"]);
+    expect(flattenPattern(pattern, 3).map((h) => h.label)).toEqual(["5"]); // 1周して最初に戻る
+  });
+
+  it("defaults to cycle 0 when no cycle argument is given (back-compat)", () => {
+    const pattern = parsePattern("<5 3>");
+    expect(flattenPattern(pattern).map((h) => h.label)).toEqual(["5"]);
+  });
+
+  it("recurses into alternation options that are themselves groups", () => {
+    const pattern = parsePattern("<[0 2] 7>");
+    expect(flattenPattern(pattern, 0).map((h) => h.label)).toEqual(["0", "2"]);
+    expect(flattenPattern(pattern, 1).map((h) => h.label)).toEqual(["7"]);
+  });
 });
 
 describe("stringifyPattern", () => {
@@ -101,5 +148,9 @@ describe("stringifyPattern", () => {
 
   it("round-trips bracket groups verbatim when mixed", () => {
     expect(stringifyPattern(parsePattern("[x ~ x x]"))).toBe("[x ~ x x]");
+  });
+
+  it("round-trips alternation groups", () => {
+    expect(stringifyPattern(parsePattern("0 2 4 ~ 7 <5 3>"))).toBe("0 2 4 ~ 7 <5 3>");
   });
 });
