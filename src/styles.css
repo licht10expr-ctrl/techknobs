@@ -1,0 +1,243 @@
+:root {
+  --bg: #15161b;
+  --panel: #1e2027;
+  --panel-raised: #262933;
+  --border: #35394a;
+  --text: #e7e7ee;
+  --text-dim: #9093a3;
+  --accent-kick: #ff5d5d;
+  --accent-hat: #4fd3ff;
+  --accent-bass: #d868ff;
+  --accent-noise: #6fff9e;
+  --accent-master: #ffd166;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Hiragino Sans", "Noto Sans JP", "Segoe UI", system-ui, sans-serif;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+#app {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 16px 16px 48px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.app-header h1 {
+  margin: 0;
+  font-size: 1.4rem;
+  letter-spacing: 0.08em;
+  color: var(--accent-master);
+}
+
+.app-header p {
+  margin: 4px 0 0;
+  color: var(--text-dim);
+  font-size: 0.85rem;
+}
+
+.master-panel,
+.part-panel {
+  background: linear-gradient(180deg, var(--panel-raised), var(--panel));
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px;
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.35);
+}
+
+.master-panel {
+  border-top: 3px solid var(--accent-master);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+}
+
+.play-button {
+  font-size: 1.1rem;
+  font-weight: 700;
+  background: var(--accent-master);
+  color: #221a00;
+  border: none;
+  border-radius: 10px;
+  padding: 14px 22px;
+  cursor: pointer;
+  min-width: 120px;
+}
+
+.play-button--active {
+  background: #ff6b6b;
+  color: #280000;
+}
+
+.parts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 14px;
+}
+
+.part-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.part-panel--kick { border-top: 3px solid var(--accent-kick); }
+.part-panel--hat { border-top: 3px solid var(--accent-hat); }
+.part-panel--bass { border-top: 3px solid var(--accent-bass); }
+.part-panel--noise { border-top: 3px solid var(--accent-noise); }
+
+.part-panel__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.part-panel__header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.ghost-button {
+  background: transparent;
+  color: var(--text-dim);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.ghost-button:hover {
+  color: var(--text);
+  border-color: var(--text-dim);
+}
+
+.pattern-input {
+  width: 100%;
+  background: #0f1014;
+  color: #9fffb0;
+  font-family: "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  font-size: 0.95rem;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+.pattern-input--invalid {
+  border-color: #ff5d5d;
+  color: #ff9d9d;
+}
+
+.steppad {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(26px, 1fr));
+  gap: 6px;
+}
+
+.steppad__cell {
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #15161b;
+  cursor: pointer;
+  padding: 0;
+}
+
+.steppad__cell--on {
+  background: #3a3f52;
+  border-color: #585e78;
+}
+
+.steppad__cell--sub {
+  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.06) 0 4px, transparent 4px 8px);
+}
+
+.steppad__cell--playing {
+  outline: 2px solid var(--accent-master);
+  outline-offset: 1px;
+}
+
+.knob-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  justify-content: flex-start;
+}
+
+.knob {
+  width: 76px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  cursor: grab;
+  user-select: none;
+  outline: none;
+}
+
+.knob:focus-visible .knob__dial {
+  box-shadow: 0 0 0 3px var(--accent-master);
+}
+
+.knob--active {
+  cursor: grabbing;
+}
+
+.knob__dial {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #3a3f52, #191a21 70%);
+  border: 1px solid var(--border);
+  position: relative;
+  touch-action: none;
+}
+
+.knob__indicator {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  width: 3px;
+  height: 20px;
+  margin-left: -1.5px;
+  background: var(--accent-master);
+  border-radius: 2px;
+  transform-origin: 50% 24px;
+}
+
+.knob__label {
+  font-size: 0.68rem;
+  color: var(--text-dim);
+  text-align: center;
+  line-height: 1.1;
+}
+
+.knob__value {
+  font-size: 0.72rem;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 520px) {
+  .knob {
+    width: 64px;
+  }
+  .knob__dial {
+    width: 52px;
+    height: 52px;
+  }
+}

@@ -1,0 +1,18 @@
+{
+  "name": "techno-knobs",
+  "version": "0.1.0",
+  "private": true,
+  "description": "TidalCycles風のつまみ操作で遊べるブラウザテクノシンセ",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
+    "preview": "vite preview",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "^7.0.2",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  }
+}
