@@ -65,6 +65,7 @@ function main(): void {
     engine.applyContinuousParams();
     for (const panel of panelsById.values()) panel.refreshLiveState();
     keyPanel.refreshLiveState();
+    masterPanel.refreshLiveState();
   });
 
   // 再生中のステップをパッド上でハイライトし、リズムが見た目でも分かるようにする。
@@ -108,6 +109,20 @@ function main(): void {
       e.preventDefault();
     }
   });
+
+  // バックグラウンドから復帰したとき、AudioContext のサスペンドと Wake Lock の
+  // 自動解除 (ブラウザ仕様) に対応して再生を継続する。
+  document.addEventListener("visibilitychange", () => engine.handleVisibilityChange());
+}
+
+function registerServiceWorker(): void {
+  if (!("serviceWorker" in navigator)) return;
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("./sw.js").catch(() => {
+      // オフライン対応が使えないだけなので、アプリ自体は通常どおり動かす。
+    });
+  });
 }
 
 main();
+registerServiceWorker();

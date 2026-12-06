@@ -1,0 +1,14 @@
+{
+  "name": "TECHNO KNOBS",
+  "short_name": "TechnoKnobs",
+  "description": "つまみとスケール演奏・ライブコーディングで遊べるブラウザ製テクノ/ブレイクコアシンセ",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#15161b",
+  "theme_color": "#15161b",
+  "icons": [
+    { "src": "./icons/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

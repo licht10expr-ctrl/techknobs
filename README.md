@@ -77,6 +77,63 @@ performance mode.
 - アシッドベースは度数パターンこそ持ちませんが、ルート音の高さ自体がキーに
   追従するので、キーを変えるとベースも一緒に転調します。
 
+### ブレイクコア/Algorave風の変換 (every・chop・scramble・jux・degrade・irand)
+
+`docs/style-reference.md` にまとめた、ブレイクコア/Algorave 系ライブコーディングの
+演奏スタイル分析 (DOMMUNE の Algorave 配信の雰囲気をもとにした、AI による様式の
+近似。**実際の画面上のコードは見えていない前提の推測**であることに注意) を参考に、
+以下の変換を追加しました。どのパートにも共通の「変換」行でつまみ/トグルから操作でき、
+パターン欄の2行目にミニ記法として直接書くこともできます (後述)。
+
+- **ブレイクビートパート**: キック/スネア/ハットをすべて合成したドラムブレイクを
+  持つ6つ目のパート。既定パターンは `k h s h k h s h`。
+- **チョップ (chop)**: 1〜32。各ヒットをその場で N 等分の連打に細断します
+  (参考資料の `chop 16`〜`32` に相当)。
+- **スクランブル (scramble)**: 0(オフ)〜16。サイクルを N 等分の窓に分け、
+  毎サイクルその窓の中身をランダムに入れ替えます。
+- **every**: 「周期」サイクルごとに「変換」(倍速 fast2 / 逆再生 rev / 細断 chop16)
+  を適用します (参考資料の `every 4 (fast 2)` 等に相当)。
+- **jux (ステレオ拡張)**: ON にすると、左チャンネルに元のパターン、
+  右チャンネルに逆再生 (rev) したパターンを同時に鳴らします (`jux rev` 相当)。
+- **cutoff LFO**: カットオフを sine 波で周期的に揺らします (既定レンジは
+  参考資料と同じ 800〜10000Hz 付近、「LFO幅」つまみで揺れ幅を調整)。
+- **母音フォルマント (メロディ専用)**: 「あ/え/い/お」を選ぶと、通常のローパス
+  フィルタの代わりに2バンドパスの簡易フォルマントフィルタがかかります
+  (`# vowel "a e i o"` 相当)。
+- **irand (メロディ専用)**: ON にすると、書いた度数パターンの代わりに毎回
+  「irand幅」の範囲でランダムな度数を選びます。度数ベースなので、
+  どれだけランダムでも必ず現在のスケール内の音になります。
+- **density/degrade**: 既存の「密度」つまみがそのまま Tidal の `degradeBy`
+  と同じ役割です (値が低いほどヒットが間引かれます)。
+
+#### ライブコード風のミニ記法 (パターン欄2行目)
+
+各パートのパターン欄は2行入力できます。1行目はこれまでどおりのヒット/度数
+パターン、2行目に変換のディレクティブをスペース区切りで書けます。
+
+```
+0 2 4 ~ 7 <5 3>
+every 4 fast2 chop 16 scramble 8 jux irand 8 degrade 0.2
+```
+
+入力しただけでは音は変わらず、**「評価」ボタンか Ctrl+Enter (スマホでは外付け
+キーボードか評価ボタン)** を押して初めて反映されます。記法が誤っている場合は
+日本語のエラーメッセージが出ますが、再生中の音は止まらず直前の状態のまま鳴り
+続けます。つまみを動かすと、この2行目の表示も自動的に追従します (テキスト欄に
+フォーカスしていない間のみ)。
+
+ディレクティブのキーワード一覧: `every N`(N周期ごとに適用), `fast2` / `rev` /
+`chop16`(every の中身), `chop N`, `scramble N`, `jux`, `irand N`,
+`degrade 0..1`(density つまみに変換)。
+
+### ビルドアップ・マクロ
+
+マスターパネルの **ビルドアップ** つまみ (0〜100%) を1つ動かすだけで、
+「疎なイントロ→展開→密なクライマックス」の構成を大まかに再現できます。
+マスターフィルターの開き具合、ブレイクパートの密度/チョップ/スクランブル/every、
+メロディの jux、ハット/メロディの send 量などをまとめて補間します。
+もちろん個別のつまみでさらに微調整できます。
+
 ### 簡易ライブのやり方 (スピーカー接続)
 
 DOMMUNE の Algorave 配信のような、その場でコードならぬつまみ・パターン・鍵盤を
@@ -112,6 +169,47 @@ DOMMUNE の Algorave 配信のような、その場でコードならぬつま�
 | `1`〜`5` | キック/ハット/ベース/ノイズ/メロディのミュート切り替え |
 | `Shift` + `1`〜`5` | 同上パートのソロ切り替え |
 
+### スマホ (Android) でのライブコーディング
+
+最終的な目標である「スマホで手軽にライブコーディング」に向けて、以下に対応しています。
+
+- **モバイルファースト+レスポンシブ**: 縦向き・横向きどちらでも、パート数に応じて
+  自動で列数が変わるレイアウトです。つまみ・ステップパッド・ミュート/ソロボタンは
+  指で押しやすい大きさ(最低 36px 角)にしています。
+- **つまみのタッチ操作**: Pointer Events + `touch-action: none` (つまみ本体)で、
+  縦ドラッグ中にページがスクロールしてしまう干渉を防いでいます。ライブ鍵盤など
+  タップだけのパーツは `touch-action: manipulation` でダブルタップズームだけを防止。
+- **ライブコード評価欄**: 上述のパターン欄は2行の `<textarea>` + 「評価」ボタンです。
+  スマホのソフトキーボードで入力し、ボタンタップ (または外付けキーボードの
+  Ctrl+Enter) で反映できます。エラーは日本語でその場に表示され、再生中の音は
+  止まりません。
+- **PWA 化**: `manifest.webmanifest` (ホーム画面追加用)、`sw.js` (Service Worker
+  によるオフラインキャッシュ)、`public/icons/icon.svg` (アイコン) を同梱しています。
+  スマホの Chrome で開いて「ホーム画面に追加」すると、ネイティブアプリ風に
+  全画面起動できます (`base: "./"` のままなので、サブパス配信でも相対パスで動作)。
+- **再生継続のための配慮**: 初回のタップ/クリックで `AudioContext` を resume
+  します。再生中はできるブラウザでは Screen Wake Lock を取得して画面ロックを防ぎ、
+  アプリをバックグラウンドに回して戻ってきたとき (`visibilitychange`) に
+  `AudioContext` の再開と Wake Lock の再取得を自動で行います。
+- **Capacitor 等でのラップを見据えた構成**: Node 専用 API は一切使わず
+  (`src/` 以下はすべてブラウザ標準の Web API のみ)、ビルド成果物は静的ファイルの
+  みです。将来 APK 化する際は、概ね以下が必要になります。
+  - [Capacitor](https://capacitorjs.com/) (`npx cap init` → `npx cap add android`)
+    または Trusted Web Activity (TWA) で `dist/` の成果物をラップする。
+  - Android Studio + Android SDK (Capacitor/TWA のビルドに必須)。
+  - PWA を正式にインストール可能にするには HTTPS でのホスティングが必須
+    (Service Worker・manifest ともに HTTPS か localhost でのみ有効)。
+  - TWA を使う場合は Digital Asset Links (`assetlinks.json`) の設置が必要。
+  - `AudioContext.setSinkId` は WebView 内では未対応の可能性が高く、その場合は
+    既存のフォールバック表示がそのまま効きます (実装変更は不要)。
+  - `public/icons/icon.svg` は SVG のみ同梱しています。Android の厳密な
+    インストール要件向けに実ラスター PNG (192/512) がほしい場合は、
+    追加の npm 依存なしで `node scripts/generate-icons.cjs`
+    (`npm run icons`) を実行すると `public/icons/icon-192.png` /
+    `icon-512.png` が生成されるので、`public/manifest.webmanifest` の
+    `icons` にエントリを追加してください (このセッションでは実行環境の制約により
+    未実行・未コミットです)。
+
 ### データ構造とスケジューラ
 
 - `src/pattern/pattern.ts` — ミニ記法のパーサーと、`PatternNode`
@@ -123,6 +221,14 @@ DOMMUNE の Algorave 配信のような、その場でコードならぬつま�
   スケール内の音に変換されます)。
 - `src/music/arpeggiator.ts` — アルペジオの順序生成 (`arpOctaveSequence`) と、
   1ヒットを複数の粒に展開する `expandArpeggio`。
+- `src/music/rng.ts` — シード可能な決定論的疑似乱数 (mulberry32)。テストで
+  ランダム系の変換を再現可能にするために使用。
+- `src/pattern/transform.ts` — every/fast/rev/chop/scramble/degradeBy/irand
+  という Tidal 風の変換を `FlatHit[]` に対して適用する純粋関数群と、
+  パターン欄2行目のミニ記法ディレクティブのパーサー/逆変換。
+- `src/audio/vowel.ts` — 母音フォルマントの簡易近似テーブル (F1/F2)。
+- `src/audio/wakeLock.ts` — Screen Wake Lock API の薄いラッパー。
+- `src/state/buildMacro.ts` — ビルドアップ・マクロ (0..1 → 各パラメータへの補間)。
 - `src/audio/scheduler.ts` — `scheduleCycle` という純粋関数が、パターン・
   BPM・スウィングから1サイクル分のヒットを絶対時刻 (`AudioContext.currentTime`
   系) で計算します。`LookaheadScheduler` がこれを一定間隔 (`setInterval`) で
@@ -130,16 +236,22 @@ DOMMUNE の Algorave 配信のような、その場でコードならぬつま�
   絶対時刻に基づいて予約されるので、JS のタイマーのジッタがあっても音のリズムは
   ズレません ("A Tale of Two Clocks" 方式)。ライブ鍵盤のクオンタイズも、
   この先読みスケジューラと同じ絶対時刻の基準点を使って次の16分音符を計算するので
-  ズレません。
-- `src/audio/synth.ts` — キック/ハット/ベース/ノイズ/メロディの発音関数。すべて
-  `OscillatorNode` / `AudioBufferSourceNode` (ホワイトノイズ) + `BiquadFilterNode`
-  + `GainNode` のエンベロープで合成しています。
+  ズレません。パート単位の `every`/`chop`/`scramble`/`jux` 変換は、この
+  スケジューラが `flattenPattern` の直後・ヒット確定の前に `transform.ts` の
+  関数を適用する形で組み込まれています (既存の `scheduleCycle` の呼び出し方は
+  変えずに済むよう、`transform` フィールドを省略可能にして後方互換を保っています)。
+- `src/audio/synth.ts` — キック/ハット/ベース/ノイズ/メロディ/ブレイクビートの
+  発音関数。すべて `OscillatorNode` / `AudioBufferSourceNode` (ホワイトノイズ) +
+  `BiquadFilterNode` + `GainNode` のエンベロープで合成しています。pan 指定があれば
+  `StereoPannerNode` を1つ挟んで jux のステレオ分離を実現します。
 - `src/audio/engine.ts` — `AudioContext` のグラフ構築 (マスターフィルター、
   ディレイ、合成リバーブ、常時オンのリミッター) とスケジューラの駆動、ノブの値を
-  AudioParam に即時反映する処理、ライブノートの量子化再生、出力デバイス切り替えを
-  担当します。`latencyHint: "interactive"` で低遅延寄りに初期化します。
+  AudioParam に即時反映する処理、cutoff の sine LFO の瞬時値計算、ライブノートの
+  量子化再生、出力デバイス切り替え、Wake Lock の取得/解放を担当します。
+  `latencyHint: "interactive"` で低遅延寄りに初期化します。
 - `src/state/store.ts` — パート・マスター・キー・ライブ状態 (ミュート/ソロ/
-  クオンタイズ等) を持つ最小限の pub/sub ストア。
+  クオンタイズ等)・変換設定 (`TransformConfig`)・cutoff LFO 設定を持つ
+  最小限の pub/sub ストア。
 
 ### テスト
 
@@ -148,7 +260,11 @@ DOMMUNE の Algorave 配信のような、その場でコードならぬつま�
 タイミングがバラついても (ジッタをわざと再現しています)、各ヒットの絶対時刻が
 ズレないことを検証します。パターンのパース・展開は `test/pattern.test.ts`、
 スケールスナップ (度数→MIDI変換) は `test/scale.test.ts`、アルペジオの順序生成は
-`test/arpeggiator.test.ts` で確認しています。
+`test/arpeggiator.test.ts`、every/fast/rev/chop/scramble/degradeBy/irand と
+ミニ記法ディレクティブのパース/逆変換は `test/transform.test.ts` (乱数は
+シード可能な関数を注入して決定論的にテスト)、ビルドアップ・マクロの補間は
+`test/buildMacro.test.ts`、ディレイ同期/リバーブサイズ/cutoff LFO のレンジ計算は
+`test/params.test.ts` で確認しています。
 
 ```bash
 npm test
@@ -180,6 +296,26 @@ npm run build
   未対応環境では自動的に説明文を表示し、OS 側の出力切り替えにフォールバックします。
 - 出力デバイスの名称 (ラベル) はブラウザや権限の状態によっては空になることがあります
   (その場合「出力デバイス N」のように連番で表示されます)。
+- `docs/style-reference.md` の分析自体が「実際の画面上のコードは見えていない」
+  前提の推測であることに注意してください。このアプリの every/chop/scramble/
+  jux/degrade/irand/母音フォルマントは、その様式を Web Audio 合成で近似したもので
+  あり、本物の TidalCycles の `chop`/`scramble` 等と完全に同じアルゴリズムでは
+  ありません。
+- ブレイクビートパートはキック/スネア/ハットの3音色のみの簡易合成です
+  (サンプルは使わないという制約上、実際のブレイクビーツの音色の多様さには
+  及びません)。
+- 母音フォルマントは F1/F2 の2バンドパスのみの簡易近似で、厳密な声道モデルでは
+  ありません。
+- jux (ステレオ拡張) は同じヒットを2系統 (左右) 発音するぶん、同時発音数が
+  増えます。chop を高くした状態でさらに jux を有効にすると、低スペック端末では
+  负荷が高くなることがあります。
+- cutoff の sine LFO は (持続的な波形ではなく) ヒットごとの発音時刻でサンプリング
+  した瞬時値をそのヒットのフィルタに焼き込む方式です。ヒット間隔が広いパートでは
+  LFO の滑らかさよりも「ヒットごとに段階的に変化する」印象になります。
+- PWA アイコンは SVG のみ同梱しています (`public/icons/icon.svg`)。
+  `node scripts/generate-icons.cjs` (`npm run icons`) で実ラスター PNG も
+  追加npm依存なしで生成できますが、このセッションでは実行環境の制約により
+  未実行です (上記「スマホでのライブコーディング」の節を参照)。
 
 ---
 
@@ -239,6 +375,65 @@ octave chosen in the **キー / スケール (Key / Scale)** panel.
 - The acid bass doesn't take a degree pattern, but its root pitch transposes
   with the key, so it always stays in tune with the melody.
 
+### Breakcore/Algorave-style transforms (every, chop, scramble, jux, degrade, irand)
+
+Based on the live-coding performance style analysis in `docs/style-reference.md`
+(an AI-generated approximation of the DOMMUNE Algorave stream's vibe —
+**note that the analysis itself states the actual on-screen code was never
+visible**, so treat it as a stylistic approximation, not a transcription), this
+app adds the following transforms. Every part has a shared "変換 (Transform)"
+row of knobs/toggles, and you can also type them as mini-notation directives on
+the pattern box's second line (see below).
+
+- **Breakbeat part**: a 6th part that synthesizes kick/snare/hat together as one
+  drum break. Default pattern: `k h s h k h s h`.
+- **Chop**: 1–32. Subdivides each hit into N equal micro-retriggers in place
+  (matches the reference's `chop 16`–`32`).
+- **Scramble**: 0 (off)–16. Divides the cycle into N equal windows and
+  randomly swaps which window's content plays where, every cycle.
+- **every**: applies a transform (fast2 / rev / chop16) only once every N
+  cycles (matches `every 4 (fast 2)` etc. in the reference).
+- **jux (stereo widen)**: when on, the left channel plays the original pattern
+  and the right channel plays a reversed (`rev`) copy simultaneously
+  (matches `jux rev`).
+- **cutoff LFO**: sweeps the cutoff with a sine wave (default range ~800–10000Hz,
+  matching the reference; the "LFO幅/width" knob controls how wide the sweep is).
+- **Vowel formant (melody only)**: pick "あ/え/い/お" (a/e/i/o) to replace the
+  normal lowpass filter with a simple 2-band-pass formant filter approximation
+  (matches `# vowel "a e i o"`).
+- **irand (melody only)**: when on, each hit picks a fresh random scale degree
+  within "irand幅/range" instead of the written pattern — still always
+  scale-safe since it's degree-based.
+- **density/degrade**: the existing "密度 (density)" knob already behaves like
+  Tidal's `degradeBy` (lower = more hits dropped).
+
+#### Live-code mini-notation (pattern box, line 2)
+
+Each part's pattern box now accepts 2 lines: line 1 is the usual hit/degree
+pattern, line 2 (optional) is a space-separated list of transform directives.
+
+```
+0 2 4 ~ 7 <5 3>
+every 4 fast2 chop 16 scramble 8 jux irand 8 degrade 0.2
+```
+
+Typing alone doesn't change anything — press **「評価」(Evaluate) or
+Ctrl+Enter** to commit. A malformed line shows a Japanese error message without
+interrupting the currently playing audio. Turning a knob also updates line 2's
+display automatically (only while the textbox isn't focused).
+
+Recognized directive keywords: `every N`, `fast2` / `rev` / `chop16` (the every
+payload), `chop N`, `scramble N`, `jux`, `irand N`, `degrade 0..1` (maps to the
+density knob).
+
+### Build-up macro
+
+The master panel's **ビルドアップ (Build-up)** knob (0–100%) sweeps a rough
+"sparse intro → build-up → dense climax" arc with a single control: it
+interpolates the master filter opening up, the breakbeat part's
+density/chop/scramble/every, the melody's jux, and the hat/melody send
+amounts. You can still fine-tune every individual knob afterward.
+
 ### Live performance mode (plug in a speaker)
 
 Built for the kind of off-the-cuff, Algorave-style performance where you tweak
@@ -273,6 +468,47 @@ knobs/patterns/keyboard live instead of playing back a pre-made track.
 | `1`–`5` | Toggle mute for kick / hat / bass / noise / melody |
 | `Shift` + `1`–`5` | Toggle solo for the same parts |
 
+### Live coding on mobile (Android)
+
+Toward the end goal of "casual live coding on a phone," this app includes:
+
+- **Mobile-first, responsive layout** for both portrait and landscape, with
+  large touch targets (knobs, step pads, mute/solo buttons are all ≥36px).
+- **Touch-friendly knobs**: Pointer Events + `touch-action: none` on the knob
+  itself prevents page scrolling from fighting a vertical drag gesture;
+  tap-only controls like the live keyboard use `touch-action: manipulation`
+  instead (blocks double-tap zoom only).
+- **Live-code evaluate box**: the 2-line pattern `<textarea>` plus an
+  "評価 (Evaluate)" button lets you type on a phone's on-screen keyboard and
+  commit with a tap (or Ctrl+Enter on an external keyboard). Errors show in
+  Japanese inline without stopping the currently playing audio.
+- **PWA support**: `manifest.webmanifest` (install to home screen), `sw.js`
+  (offline caching via Service Worker), and `public/icons/icon.svg` are
+  included. Open it in mobile Chrome and "Add to Home Screen" for an
+  app-like, fullscreen launch (still works under a sub-path thanks to
+  `base: "./"`).
+- **Staying alive in the background**: the first tap/click resumes the
+  `AudioContext`. While playing, it acquires a Screen Wake Lock where
+  supported, and on `visibilitychange` (returning from the background) it
+  resumes the `AudioContext` and re-acquires the wake lock automatically.
+- **Capacitor-friendly structure for future native wrapping**: nothing under
+  `src/` uses Node-only APIs — only standard browser Web APIs. To eventually
+  ship an APK, you'd roughly need:
+  - [Capacitor](https://capacitorjs.com/) (`npx cap init` → `npx cap add android`)
+    or a Trusted Web Activity (TWA) wrapping the `dist/` build.
+  - Android Studio + the Android SDK (required by both Capacitor and TWA builds).
+  - HTTPS hosting — required for the Service Worker, manifest, and PWA
+    installability in general.
+  - A Digital Asset Links file (`assetlinks.json`) if you go the TWA route.
+  - `AudioContext.setSinkId` likely isn't available inside a WebView; the
+    existing fallback UI already handles that gracefully, no code changes needed.
+  - Only an SVG icon is bundled (`public/icons/icon.svg`). For stricter Android
+    installability you may want real raster PNGs — run
+    `node scripts/generate-icons.cjs` (`npm run icons`, zero extra npm deps)
+    to produce `public/icons/icon-192.png` / `icon-512.png`, then add them to
+    `public/manifest.webmanifest`'s `icons` array (not run/committed in this
+    session due to this environment's sandboxing — see Known limitations).
+
 ### Data model & scheduler
 
 - `src/pattern/pattern.ts` — the mini-notation parser and a tiny tree type,
@@ -284,6 +520,15 @@ knobs/patterns/keyboard live instead of playing back a pre-made track.
   maps to a note inside the chosen key/scale).
 - `src/music/arpeggiator.ts` — arpeggio order generation (`arpOctaveSequence`)
   and `expandArpeggio`, which splits one hit into multiple grains.
+- `src/music/rng.ts` — a seedable deterministic PRNG (mulberry32), used so
+  random-based transforms can be reproduced exactly in tests.
+- `src/pattern/transform.ts` — pure functions implementing the Tidal-style
+  every/fast/rev/chop/scramble/degradeBy/irand transforms over `FlatHit[]`,
+  plus the parser/stringifier for the pattern box's line-2 mini-notation
+  directives.
+- `src/audio/vowel.ts` — the simplified vowel-formant (F1/F2) lookup table.
+- `src/audio/wakeLock.ts` — a thin wrapper around the Screen Wake Lock API.
+- `src/state/buildMacro.ts` — the build-up macro (0..1 → interpolated params).
 - `src/audio/scheduler.ts` — `scheduleCycle` is a pure function that turns a
   pattern + BPM + swing into absolute `AudioContext.currentTime`-based hit
   timestamps for one cycle. `LookaheadScheduler` drives this ahead of real time
@@ -291,17 +536,25 @@ knobs/patterns/keyboard live instead of playing back a pre-made track.
   because playback timing is always scheduled against the Web Audio clock
   itself, jitter in the JS timer never causes audible drift. Live-keyboard
   quantization reuses this same absolute-time anchor to find the next 16th
-  note, so it never drifts either.
-- `src/audio/synth.ts` — synthesis for kick / hat / bass / noise / melody, all
-  built from `OscillatorNode` / white-noise `AudioBufferSourceNode`,
-  `BiquadFilterNode`, and `GainNode` envelopes.
+  note, so it never drifts either. Per-part `every`/`chop`/`scramble`/`jux`
+  transforms are wired in right after `flattenPattern`, before hits are
+  finalized — the `transform` field is optional so the existing `scheduleCycle`
+  call shape (and all its existing tests) stay unchanged for callers that don't
+  pass one.
+- `src/audio/synth.ts` — synthesis for kick / hat / bass / noise / melody /
+  breakbeat, all built from `OscillatorNode` / white-noise
+  `AudioBufferSourceNode`, `BiquadFilterNode`, and `GainNode` envelopes. A
+  `StereoPannerNode` is inserted when a hit carries a pan value, which is how
+  jux's stereo split is realized.
 - `src/audio/engine.ts` — builds the `AudioContext` graph (master filter,
   delay, a synthesized reverb impulse, an always-on limiter), drives the
-  scheduler, applies knob values to `AudioParam`s live, plays quantized live
-  notes, and switches output devices. Initialized with
+  scheduler, applies knob values to `AudioParam`s live, samples the cutoff sine
+  LFO's instantaneous value per hit, plays quantized live notes, switches
+  output devices, and acquires/releases the Wake Lock. Initialized with
   `latencyHint: "interactive"` for lower latency.
 - `src/state/store.ts` — a minimal pub/sub store holding part/master/key
-  params and live-performance state (mute/solo, quantize, etc).
+  params, live-performance state (mute/solo, quantize, etc), per-part
+  `TransformConfig`, and cutoff-LFO config.
 
 ### Tests
 
@@ -310,7 +563,11 @@ The scheduler is tested headlessly with a mocked clock instead of a real
 jittery sequence of timestamps and asserts every hit still lands at the exact
 expected absolute time. Pattern parsing/flattening is covered in
 `test/pattern.test.ts`, scale snapping (degree → MIDI) in `test/scale.test.ts`,
-and arpeggio ordering in `test/arpeggiator.test.ts`.
+arpeggio ordering in `test/arpeggiator.test.ts`, every/fast/rev/chop/scramble/
+degradeBy/irand plus the mini-notation directive parser/stringifier in
+`test/transform.test.ts` (random-based cases inject a seedable function for
+determinism), the build-up macro's interpolation in `test/buildMacro.test.ts`,
+and delay-sync/reverb-size/cutoff-LFO range math in `test/params.test.ts`.
 
 ```bash
 npm test
@@ -340,3 +597,21 @@ opened locally (`npm run preview` to check, since some browsers restrict
   switch the default output device at the OS level instead.
 - Output device labels may be blank depending on the browser/permission state
   (shown as a generic "出力デバイス N" in that case).
+- The analysis in `docs/style-reference.md` itself admits the actual on-screen
+  code was never visible — it's an educated guess at the style. This app's
+  every/chop/scramble/jux/degrade/irand/vowel-formant implementations are a
+  Web-Audio-synthesis approximation of that style, not a faithful
+  reimplementation of real TidalCycles' `chop`/`scramble`/etc. algorithms.
+- The breakbeat part only synthesizes 3 timbres (kick/snare/hat) — being
+  sample-free, it can't match the timbral variety of a real breakbeat.
+- The vowel formant is a simplified 2-band-pass (F1/F2) approximation, not a
+  real vocal-tract model.
+- jux (stereo widen) doubles the number of simultaneous voices for that part;
+  combined with a high chop value, this can get CPU-heavy on low-end devices.
+- The cutoff sine LFO is sampled once per hit's trigger time (baked into that
+  hit's filter), not a continuously modulated waveform — parts with sparse
+  hits will sound more "stepped" than smoothly swept.
+- Only an SVG icon ships (`public/icons/icon.svg`). `node scripts/generate-icons.cjs`
+  (`npm run icons`) can produce real raster PNGs with zero extra npm
+  dependencies, but it wasn't run/committed in this session due to this
+  environment's sandboxing (see "Live coding on mobile" above).

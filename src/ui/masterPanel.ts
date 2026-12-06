@@ -1,14 +1,25 @@
 import { Knob } from "./knob";
+import type { DelayTimeMode } from "../audio/params";
 import type { MasterParams, Store } from "../state/store";
 import type { AudioEngine } from "../audio/engine";
 
 const PERCENT = (v: number) => `${Math.round(v * 100)}%`;
+const DELAY_TIME_ORDER: DelayTimeMode[] = ["1/16", "1/8", "1/4", "1/3"];
+const DELAY_TIME_LABELS: Record<DelayTimeMode, string> = {
+  "1/16": "1/16 拍",
+  "1/8": "1/8 拍",
+  "1/4": "1/4 拍",
+  "1/3": "1/3 拍 (3連)",
+};
 
 export class MasterPanel {
   readonly el: HTMLElement;
   private readonly playButton: HTMLButtonElement;
   private readonly liveModeBtn: HTMLButtonElement;
   private readonly quantizeBtn: HTMLButtonElement;
+  private readonly buildKnob: Knob;
+  private readonly masterKnobs: Partial<Record<keyof MasterParams, Knob>> = {};
+  private delayTimeSelect!: HTMLSelectElement;
 
   constructor(private readonly store: Store, private readonly engine: AudioEngine) {
     const master = store.state.master;
@@ -22,6 +33,15 @@ export class MasterPanel {
     this.updatePlayLabel();
     this.playButton.addEventListener("click", () => this.togglePlay());
 
+    this.buildKnob = new Knob({
+      label: "ビルドアップ",
+      initial: store.state.live.buildLevel,
+      min: 0,
+      max: 1,
+      format: (v) => `${Math.round(v * 100)}%`,
+      onChange: (v) => this.store.applyBuildMacro(v),
+    });
+
     const knobRow = document.createElement("div");
     knobRow.className = "knob-row";
     knobRow.append(
@@ -31,8 +51,31 @@ export class MasterPanel {
       this.makeKnob("マスターフィルター", "filterCutoff", master.filterCutoff, 0, 1, PERCENT),
       this.makeKnob("フィルターレゾナンス", "filterResonance", master.filterResonance, 0, 1, PERCENT),
       this.makeKnob("ディレイ", "delaySend", master.delaySend, 0, 1, PERCENT),
-      this.makeKnob("リバーブ", "reverbSend", master.reverbSend, 0, 1, PERCENT),
+      this.makeKnob("ディレイFB", "delayFeedback", master.delayFeedback, 0, 1, PERCENT),
+      this.makeKnob("ルーム", "reverbSend", master.reverbSend, 0, 1, PERCENT),
+      this.makeKnob("サイズ", "reverbSize", master.reverbSize, 0, 1, PERCENT),
+      this.buildKnob.el,
     );
+
+    const delayTimeRow = document.createElement("div");
+    delayTimeRow.className = "live-controls-row";
+    const delayTimeLabel = document.createElement("span");
+    delayTimeLabel.className = "transform-row__label";
+    delayTimeLabel.textContent = "ディレイタイム";
+    this.delayTimeSelect = document.createElement("select");
+    this.delayTimeSelect.className = "dark-select";
+    this.delayTimeSelect.setAttribute("aria-label", "ディレイタイム (サイクル同期)");
+    DELAY_TIME_ORDER.forEach((mode) => {
+      const opt = document.createElement("option");
+      opt.value = mode;
+      opt.textContent = DELAY_TIME_LABELS[mode];
+      this.delayTimeSelect.appendChild(opt);
+    });
+    this.delayTimeSelect.value = master.delayTimeMode;
+    this.delayTimeSelect.addEventListener("change", () => {
+      this.store.updateMaster({ delayTimeMode: this.delayTimeSelect.value as DelayTimeMode });
+    });
+    delayTimeRow.append(delayTimeLabel, this.delayTimeSelect);
 
     const liveRow = document.createElement("div");
     liveRow.className = "live-controls-row";
@@ -60,7 +103,7 @@ export class MasterPanel {
     limiterNote.className = "fallback-note";
     limiterNote.textContent = "マスターにはスピーカー保護用のリミッターが常時かかっています。";
 
-    this.el.append(this.playButton, knobRow, liveRow, outputRow, limiterNote);
+    this.el.append(this.playButton, knobRow, delayTimeRow, liveRow, outputRow, limiterNote);
     this.syncToggleLabels();
   }
 
@@ -82,7 +125,19 @@ export class MasterPanel {
         this.store.updateMaster({ [key]: value } as Partial<MasterParams>);
       },
     });
+    this.masterKnobs[key] = knob;
     return knob.el;
+  }
+
+  /** ビルドアップ・マクロ等、ノブ以外の経路での変更をノブの表示に反映する。 */
+  refreshLiveState(): void {
+    const master = this.store.state.master;
+    for (const key of Object.keys(this.masterKnobs) as (keyof MasterParams)[]) {
+      const knob = this.masterKnobs[key];
+      if (knob && !knob.isDragging) knob.setValue(master[key] as number);
+    }
+    if (!this.buildKnob.isDragging) this.buildKnob.setValue(this.store.state.live.buildLevel);
+    this.delayTimeSelect.value = master.delayTimeMode;
   }
 
   async togglePlay(): Promise<void> {

@@ -1,4 +1,5 @@
-import { type Pattern, flattenPattern, topLevelStepCount } from "../pattern/pattern";
+import { type Pattern, flattenPattern, type FlatHit, topLevelStepCount } from "../pattern/pattern";
+import { applyTransforms, reverse, type TransformConfig } from "../pattern/transform";
 
 /** スケジューラが読む、1パート分のライブ状態。 */
 export interface PartPatternSource<TId extends string = string> {
@@ -6,6 +7,8 @@ export interface PartPatternSource<TId extends string = string> {
   pattern: Pattern;
   /** 0..1。1未満だとヒットごとに抽選でスキップされる ("密度/確率" つまみ)。 */
   density: number;
+  /** 指定があれば chop/every/scramble を適用する (省略時は既存の挙動のまま)。 */
+  transform?: TransformConfig;
 }
 
 export interface ScheduledHit<TId extends string = string> {
@@ -19,6 +22,8 @@ export interface ScheduledHit<TId extends string = string> {
   stepCount: number;
   /** このヒットが占める長さ (秒)。アルペジオ展開など発音時間に依存する処理に使う。 */
   durationSec: number;
+  /** -1(左)..1(右)。jux (ステレオ拡張) が有効なパートのみ -1/1 になる。 */
+  pan: number;
 }
 
 export interface ScheduleCycleParams<TId extends string = string> {
@@ -38,11 +43,13 @@ export function scheduleCycle<TId extends string = string>(
   const { parts, cycleStart, cycleDuration, swing, cycleIndex, random = Math.random } = params;
   const hits: ScheduledHit<TId>[] = [];
 
-  for (const part of parts) {
-    const stepCount = Math.max(1, topLevelStepCount(part.pattern));
-    const stepDuration = cycleDuration / stepCount;
-    const flat = flattenPattern(part.pattern, cycleIndex);
-
+  const pushHitsForPan = (
+    flat: FlatHit[],
+    part: PartPatternSource<TId>,
+    stepCount: number,
+    stepDuration: number,
+    pan: number,
+  ): void => {
     for (const hit of flat) {
       if (part.density < 1 && random() > part.density) continue;
 
@@ -60,7 +67,25 @@ export function scheduleCycle<TId extends string = string>(
         stepIndex,
         stepCount,
         durationSec: hit.duration * cycleDuration,
+        pan,
       });
+    }
+  };
+
+  for (const part of parts) {
+    const stepCount = Math.max(1, topLevelStepCount(part.pattern));
+    const stepDuration = cycleDuration / stepCount;
+    let flat = flattenPattern(part.pattern, cycleIndex);
+
+    if (part.transform) {
+      flat = applyTransforms(flat, cycleIndex, part.transform, random);
+    }
+
+    if (part.transform?.jux) {
+      pushHitsForPan(flat, part, stepCount, stepDuration, -1);
+      pushHitsForPan(reverse(flat), part, stepCount, stepDuration, 1);
+    } else {
+      pushHitsForPan(flat, part, stepCount, stepDuration, 0);
     }
   }
 

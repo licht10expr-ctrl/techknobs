@@ -32,6 +32,52 @@ describe("scheduleCycle (pure time math, no AudioContext needed)", () => {
     // slot 0 (0..1s) subdivided into 4: x(0), rest, x(0.5), x(0.75); slot 1 is rest
     expect(hits.map((h) => h.time)).toEqual([0, 0.5, 0.75]);
   });
+
+  it("every hit defaults to pan 0 when no transform is given (back-compat)", () => {
+    const hits = scheduleCycle({ parts: [kick], cycleStart: 0, cycleDuration: 2, swing: 0, cycleIndex: 0 });
+    expect(hits.every((h) => h.pan === 0)).toBe(true);
+  });
+
+  it("applies a part's chop transform before computing hit times", () => {
+    const part: PartPatternSource = {
+      id: "break",
+      pattern: parsePattern("k"),
+      density: 1,
+      transform: { chop: 4, scramble: 0, everyEnabled: false, everyN: 4, everyTransform: "fast2", jux: false, irandEnabled: false, irandRange: 8 },
+    };
+    const hits = scheduleCycle({ parts: [part], cycleStart: 0, cycleDuration: 4, swing: 0, cycleIndex: 0 });
+    expect(hits.map((h) => h.time)).toEqual([0, 1, 2, 3]);
+    expect(hits.every((h) => h.label === "k")).toBe(true);
+  });
+
+  it("only applies the every-N payload on matching cycles", () => {
+    const part: PartPatternSource = {
+      id: "break",
+      pattern: parsePattern("k ~"),
+      density: 1,
+      transform: { chop: 1, scramble: 0, everyEnabled: true, everyN: 2, everyTransform: "fast2", jux: false, irandEnabled: false, irandRange: 8 },
+    };
+    // cycle 0 (0 % 2 === 0): fast2 doubles the single "k ~" hit into two half-length repeats
+    const cycle0 = scheduleCycle({ parts: [part], cycleStart: 0, cycleDuration: 4, swing: 0, cycleIndex: 0 });
+    expect(cycle0.map((h) => h.time)).toEqual([0, 2]);
+    // cycle 1: every-2 doesn't trigger, plain single hit
+    const cycle1 = scheduleCycle({ parts: [part], cycleStart: 0, cycleDuration: 4, swing: 0, cycleIndex: 1 });
+    expect(cycle1.map((h) => h.time)).toEqual([0]);
+  });
+
+  it("jux duplicates each hit to pan -1 (original) and pan 1 (reversed)", () => {
+    const part: PartPatternSource = {
+      id: "melody",
+      pattern: parsePattern("x ~"),
+      density: 1,
+      transform: { chop: 1, scramble: 0, everyEnabled: false, everyN: 4, everyTransform: "fast2", jux: true, irandEnabled: false, irandRange: 8 },
+    };
+    const hits = scheduleCycle({ parts: [part], cycleStart: 0, cycleDuration: 2, swing: 0, cycleIndex: 0 });
+    const left = hits.filter((h) => h.pan === -1);
+    const right = hits.filter((h) => h.pan === 1);
+    expect(left.map((h) => h.time)).toEqual([0]); // original: hit at step 0
+    expect(right.map((h) => h.time)).toEqual([1]); // reversed: mirrored to the second half
+  });
 });
 
 /**

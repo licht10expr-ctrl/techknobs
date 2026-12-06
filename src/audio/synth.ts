@@ -1,4 +1,5 @@
 import { mapCutoff, mapDecay, mapResonance, type PartKind } from "./params";
+import { getFormant, type Vowel } from "./vowel";
 
 /** 1ヒット分のトリガーに渡すパラメータ (ノブ位置 0..1)。 */
 export interface TriggerParams {
@@ -9,6 +10,30 @@ export interface TriggerParams {
   velocity?: number;
   /** Hz。ピッチを持つパート (ベース/メロディ) で、キー/スケールから計算した周波数を渡す。 */
   frequency?: number;
+  /** -1(左)..1(右)。省略時は中央(0)。jux (ステレオ拡張) 用。 */
+  pan?: number;
+  /** メロディパートのみ: 母音フォルマントフィルタ。"off" または未指定で無効。 */
+  vowel?: Vowel;
+  /** パターンのヒットラベル。break パートがキック/スネア/ハットを選ぶのに使う。 */
+  label?: string;
+  /** Hz。指定があれば cutoff ノブの代わりにこの値を使う (sine LFO によるカットオフ揺らし用)。 */
+  cutoffHzOverride?: number;
+}
+
+function resolveCutoffHz(kind: PartKind, p: TriggerParams): number {
+  return p.cutoffHzOverride ?? mapCutoff(kind, p.cutoff);
+}
+
+/** 発音の最終段で pan を適用する共通ヘルパー。常に 1 ノード分のオーバーヘッドで済む。 */
+function connectWithPan(ctx: AudioContext, source: AudioNode, destination: AudioNode, pan: number | undefined): void {
+  if (!pan) {
+    source.connect(destination);
+    return;
+  }
+  const panner = ctx.createStereoPanner();
+  panner.pan.value = Math.max(-1, Math.min(1, pan));
+  source.connect(panner);
+  panner.connect(destination);
 }
 
 const noiseBufferCache = new WeakMap<AudioContext, AudioBuffer>();
@@ -48,7 +73,7 @@ export function triggerKick(ctx: AudioContext, destination: AudioNode, time: num
 
   const filter = ctx.createBiquadFilter();
   filter.type = "lowpass";
-  filter.frequency.value = mapCutoff("kick", p.cutoff);
+  filter.frequency.value = resolveCutoffHz("kick", p);
   filter.Q.value = mapResonance("kick", p.resonance);
 
   const gain = ctx.createGain();
@@ -58,7 +83,7 @@ export function triggerKick(ctx: AudioContext, destination: AudioNode, time: num
 
   osc.connect(filter);
   filter.connect(gain);
-  gain.connect(destination);
+  connectWithPan(ctx, gain, destination, p.pan);
 
   osc.start(time);
   scheduleStop(osc, time + decaySec + 0.05);
@@ -74,7 +99,7 @@ export function triggerHat(ctx: AudioContext, destination: AudioNode, time: numb
 
   const filter = ctx.createBiquadFilter();
   filter.type = "highpass";
-  filter.frequency.value = mapCutoff("hat", p.cutoff);
+  filter.frequency.value = resolveCutoffHz("hat", p);
   filter.Q.value = mapResonance("hat", p.resonance);
 
   const gain = ctx.createGain();
@@ -83,7 +108,7 @@ export function triggerHat(ctx: AudioContext, destination: AudioNode, time: numb
 
   source.connect(filter);
   filter.connect(gain);
-  gain.connect(destination);
+  connectWithPan(ctx, gain, destination, p.pan);
 
   source.start(time);
   scheduleStop(source, time + decaySec + 0.05);
@@ -93,7 +118,7 @@ export function triggerHat(ctx: AudioContext, destination: AudioNode, time: numb
 export function triggerBass(ctx: AudioContext, destination: AudioNode, time: number, p: TriggerParams): void {
   const decaySec = mapDecay("bass", p.decay);
   const velocity = p.velocity ?? 1;
-  const baseCutoff = mapCutoff("bass", p.cutoff);
+  const baseCutoff = resolveCutoffHz("bass", p);
 
   const osc = ctx.createOscillator();
   osc.type = "sawtooth";
@@ -112,7 +137,7 @@ export function triggerBass(ctx: AudioContext, destination: AudioNode, time: num
 
   osc.connect(filter);
   filter.connect(gain);
-  gain.connect(destination);
+  connectWithPan(ctx, gain, destination, p.pan);
 
   osc.start(time);
   scheduleStop(osc, time + decaySec + 0.05);
@@ -132,20 +157,41 @@ export function triggerMelody(ctx: AudioContext, destination: AudioNode, time: n
   osc2.type = "square";
   osc2.frequency.value = freq * 1.003; // わずかにデチューンして厚みを出す
 
-  const filter = ctx.createBiquadFilter();
-  filter.type = "lowpass";
-  filter.frequency.value = mapCutoff("melody", p.cutoff);
-  filter.Q.value = mapResonance("melody", p.resonance);
-
   const gain = ctx.createGain();
   gain.gain.setValueAtTime(0.0001, time);
   gain.gain.exponentialRampToValueAtTime(Math.max(0.001, velocity * 0.8), time + 0.008);
   gain.gain.exponentialRampToValueAtTime(0.0001, time + decaySec);
 
-  osc1.connect(filter);
-  osc2.connect(filter);
-  filter.connect(gain);
-  gain.connect(destination);
+  if (p.vowel && p.vowel !== "off") {
+    // 母音モード: 通常のローパスの代わりに F1/F2 の2バンドパスを並列合成する。
+    const formant = getFormant(p.vowel);
+    const band1 = ctx.createBiquadFilter();
+    band1.type = "bandpass";
+    band1.frequency.value = formant.f1;
+    band1.Q.value = 8;
+    const band2 = ctx.createBiquadFilter();
+    band2.type = "bandpass";
+    band2.frequency.value = formant.f2;
+    band2.Q.value = 10;
+
+    osc1.connect(band1);
+    osc1.connect(band2);
+    osc2.connect(band1);
+    osc2.connect(band2);
+    band1.connect(gain);
+    band2.connect(gain);
+  } else {
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = resolveCutoffHz("melody", p);
+    filter.Q.value = mapResonance("melody", p.resonance);
+
+    osc1.connect(filter);
+    osc2.connect(filter);
+    filter.connect(gain);
+  }
+
+  connectWithPan(ctx, gain, destination, p.pan);
 
   osc1.start(time);
   osc2.start(time);
@@ -162,7 +208,7 @@ export function triggerNoiseTexture(
 ): void {
   const decaySec = mapDecay("noise", p.decay);
   const velocity = p.velocity ?? 1;
-  const baseCutoff = mapCutoff("noise", p.cutoff);
+  const baseCutoff = resolveCutoffHz("noise", p);
 
   const source = ctx.createBufferSource();
   source.buffer = getNoiseBuffer(ctx);
@@ -182,10 +228,107 @@ export function triggerNoiseTexture(
 
   source.connect(filter);
   filter.connect(gain);
-  gain.connect(destination);
+  connectWithPan(ctx, gain, destination, p.pan);
 
   source.start(time);
   scheduleStop(source, time + decaySec + 0.1);
+}
+
+/**
+ * 合成ブレイクビート/ドラムチョップ用。ラベルの頭文字でキック("k")/スネア("s")/
+ * ハット(それ以外, 既定 "h") のどれを鳴らすか切り替える。chop/scramble で
+ * 細断されてもラベルは引き継がれるので、スライス後もどのドラムの欠片かが分かる。
+ */
+export function triggerBreak(ctx: AudioContext, destination: AudioNode, time: number, p: TriggerParams): void {
+  const decaySec = mapDecay("break", p.decay);
+  const velocity = p.velocity ?? 1;
+  const cutoff = resolveCutoffHz("break", p);
+  const resonance = mapResonance("break", p.resonance);
+  const kind = pickBreakVoice(p.label);
+
+  if (kind === "kick") {
+    const osc = ctx.createOscillator();
+    osc.type = "sine";
+    const pitchDecay = Math.max(0.015, decaySec * 0.5);
+    osc.frequency.setValueAtTime(170, time);
+    osc.frequency.exponentialRampToValueAtTime(45, time + pitchDecay);
+
+    const filter = ctx.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = Math.min(cutoff, 1800);
+    filter.Q.value = resonance;
+
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0.0001, time);
+    gain.gain.exponentialRampToValueAtTime(velocity, time + 0.002);
+    gain.gain.exponentialRampToValueAtTime(0.0001, time + decaySec);
+
+    osc.connect(filter);
+    filter.connect(gain);
+    connectWithPan(ctx, gain, destination, p.pan);
+    osc.start(time);
+    scheduleStop(osc, time + decaySec + 0.03);
+    return;
+  }
+
+  if (kind === "snare") {
+    const noise = ctx.createBufferSource();
+    noise.buffer = getNoiseBuffer(ctx);
+    const noiseFilter = ctx.createBiquadFilter();
+    noiseFilter.type = "bandpass";
+    noiseFilter.frequency.value = Math.max(1200, cutoff);
+    noiseFilter.Q.value = resonance * 0.6 + 0.3;
+    const noiseGain = ctx.createGain();
+    noiseGain.gain.setValueAtTime(velocity, time);
+    noiseGain.gain.exponentialRampToValueAtTime(0.0001, time + decaySec);
+
+    const body = ctx.createOscillator();
+    body.type = "triangle";
+    body.frequency.value = 190;
+    const bodyGain = ctx.createGain();
+    bodyGain.gain.setValueAtTime(velocity * 0.6, time);
+    bodyGain.gain.exponentialRampToValueAtTime(0.0001, time + decaySec * 0.6);
+
+    const sum = ctx.createGain();
+    noise.connect(noiseFilter);
+    noiseFilter.connect(noiseGain);
+    noiseGain.connect(sum);
+    body.connect(bodyGain);
+    bodyGain.connect(sum);
+    connectWithPan(ctx, sum, destination, p.pan);
+
+    noise.start(time);
+    body.start(time);
+    scheduleStop(noise, time + decaySec + 0.03);
+    scheduleStop(body, time + decaySec + 0.03);
+    return;
+  }
+
+  // hat (既定)
+  const noise = ctx.createBufferSource();
+  noise.buffer = getNoiseBuffer(ctx);
+  const filter = ctx.createBiquadFilter();
+  filter.type = "highpass";
+  filter.frequency.value = Math.max(4000, cutoff);
+  filter.Q.value = resonance;
+  const gain = ctx.createGain();
+  gain.gain.setValueAtTime(velocity * 0.8, time);
+  gain.gain.exponentialRampToValueAtTime(0.0001, time + Math.min(decaySec, 0.12));
+
+  noise.connect(filter);
+  filter.connect(gain);
+  connectWithPan(ctx, gain, destination, p.pan);
+  noise.start(time);
+  scheduleStop(noise, time + decaySec + 0.03);
+}
+
+type BreakVoice = "kick" | "snare" | "hat";
+
+function pickBreakVoice(label: string | undefined): BreakVoice {
+  const l = label ?? "";
+  if (l.startsWith("k")) return "kick";
+  if (l.startsWith("s")) return "snare";
+  return "hat";
 }
 
 export type TriggerFn = (ctx: AudioContext, destination: AudioNode, time: number, p: TriggerParams) => void;
@@ -196,6 +339,7 @@ export const TRIGGERS: Record<PartKind, TriggerFn> = {
   bass: triggerBass,
   noise: triggerNoiseTexture,
   melody: triggerMelody,
+  break: triggerBreak,
 };
 
 /** マスターリバーブ用のインパルスレスポンスを合成する (外部サンプル不使用)。 */

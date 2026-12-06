@@ -1,6 +1,7 @@
-import { mapDelayTime, mapMasterCutoff, mapMasterResonance } from "./params";
+import { lfoRangeHz, mapDelayTime, mapMasterCutoff, mapMasterResonance, mapReverbSize } from "./params";
 import { LookaheadScheduler, type PartPatternSource, type ScheduledHit } from "./scheduler";
-import { createReverbImpulse, TRIGGERS } from "./synth";
+import { createReverbImpulse, TRIGGERS, type TriggerParams } from "./synth";
+import { WakeLockController } from "./wakeLock";
 import { expandArpeggio } from "../music/arpeggiator";
 import { bassRootFreq, degreeToMidi, midiToFreq } from "../music/scale";
 import type { PartId, Store } from "../state/store";
@@ -10,6 +11,8 @@ const TICK_MS = 25;
 const SMOOTH_TIME = 0.015;
 /** ライブ演奏のノート/パターン編集反映の最小レイテンシ (AudioParam/音源生成の猶予)。 */
 const LIVE_NOTE_LATENCY_SEC = 0.02;
+/** reverbSize ノブの変化がこの量未満ならインパルスを再生成しない (ドラッグ中の無駄な再計算を防ぐ)。 */
+const REVERB_SIZE_EPSILON = 0.02;
 
 interface PartNodes {
   output: GainNode;
@@ -38,11 +41,14 @@ export class AudioEngine {
   private delayFeedback: GainNode | null = null;
   private delayWet: GainNode | null = null;
   private reverbWet: GainNode | null = null;
+  private convolver: ConvolverNode | null = null;
   private fxBus: GainNode | null = null;
   private scheduler: LookaheadScheduler<PartId> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private stepListeners = new Set<(hits: ScheduledHit<PartId>[]) => void>();
-  /** scheduler.start() に渡した絶対時刻。ライブ入力のクオンタイズの基準点(拍の起点)になる。 */
+  private wakeLock = new WakeLockController();
+  private lastAppliedReverbSize: number | null = null;
+  /** scheduler.start() に渡した絶対時刻。ライブ入力のクオンタイズ・LFOの位相基準になる。 */
   private cycleAnchorTime: number | null = null;
 
   constructor(private readonly store: Store) {}
@@ -78,9 +84,10 @@ export class AudioEngine {
     const fxBus = ctx.createGain();
     fxBus.gain.value = 1;
 
-    const delayNode = ctx.createDelay(1.0);
+    // 1/3 サイクルのディレイ (低BPM時は1秒を超えうる) にも対応できるよう余裕を持った上限にする。
+    const delayNode = ctx.createDelay(4.0);
     const delayFeedback = ctx.createGain();
-    delayFeedback.gain.value = 0.35;
+    delayFeedback.gain.value = this.store.state.master.delayFeedback;
     const delayFilter = ctx.createBiquadFilter();
     delayFilter.type = "lowpass";
     delayFilter.frequency.value = 3500;
@@ -95,8 +102,9 @@ export class AudioEngine {
     delayWet.connect(masterFilter);
 
     const convolver = ctx.createConvolver();
-    convolver.buffer = createReverbImpulse(ctx);
+    convolver.buffer = createReverbImpulse(ctx, mapReverbSize(this.store.state.master.reverbSize));
     convolver.normalize = true;
+    this.lastAppliedReverbSize = this.store.state.master.reverbSize;
     const reverbWet = ctx.createGain();
     reverbWet.gain.value = 0;
     fxBus.connect(convolver);
@@ -110,6 +118,7 @@ export class AudioEngine {
     this.delayNode = delayNode;
     this.delayFeedback = delayFeedback;
     this.delayWet = delayWet;
+    this.convolver = convolver;
     this.reverbWet = reverbWet;
 
     for (const id of this.store.state.partOrder) {
@@ -136,8 +145,20 @@ export class AudioEngine {
   private getPartSources(): PartPatternSource<PartId>[] {
     return this.store.state.partOrder.map((id) => {
       const part = this.store.state.parts[id];
-      return { id, pattern: part.pattern, density: part.params.density };
+      return { id, pattern: part.pattern, density: part.params.density, transform: part.transform };
     });
+  }
+
+  /** cutoff の sine LFO が有効なら、そのヒット時刻における瞬時カットオフ値 (Hz) を返す。 */
+  private computeCutoffOverrideHz(partId: PartId, hitTime: number): number | undefined {
+    const lfo = this.store.state.parts[partId].cutoffLfo;
+    if (!lfo.enabled || this.cycleAnchorTime === null) return undefined;
+    const bpm = Math.max(1, this.store.state.master.bpm);
+    const cycleDuration = (60 / bpm) * 4;
+    const elapsedCycles = (hitTime - this.cycleAnchorTime) / cycleDuration;
+    const [low, high] = lfoRangeHz(lfo.width);
+    const phase = Math.sin(2 * Math.PI * lfo.rateCycles * elapsedCycles);
+    return low + (high - low) * (0.5 + 0.5 * phase);
   }
 
   private handleScheduledHits(hits: ScheduledHit<PartId>[]): void {
@@ -151,7 +172,14 @@ export class AudioEngine {
       const partState = this.store.state.parts[hit.partId];
       if (!nodes || !trigger || !partState) continue;
       const { cutoff, resonance, decay } = partState.params;
-      const base = { cutoff, resonance, decay };
+      const base: TriggerParams = {
+        cutoff,
+        resonance,
+        decay,
+        pan: hit.pan,
+        label: hit.label,
+        cutoffHzOverride: this.computeCutoffOverrideHz(hit.partId, hit.time),
+      };
 
       if (hit.partId === "bass") {
         trigger(ctx, nodes.output, hit.time, { ...base, frequency: bassRootFreq(key, 2) });
@@ -176,11 +204,16 @@ export class AudioEngine {
           for (const note of notes) {
             trigger(ctx, nodes.output, note.time, {
               ...base,
+              vowel: partState.vowel,
               frequency: midiToFreq(baseMidi + 12 * note.octaveOffset),
             });
           }
         } else {
-          trigger(ctx, nodes.output, hit.time, { ...base, frequency: midiToFreq(baseMidi) });
+          trigger(ctx, nodes.output, hit.time, {
+            ...base,
+            vowel: partState.vowel,
+            frequency: midiToFreq(baseMidi),
+          });
         }
         continue;
       }
@@ -213,7 +246,21 @@ export class AudioEngine {
     if (this.masterGain) this.masterGain.gain.setTargetAtTime(master.masterVolume, now, SMOOTH_TIME);
     if (this.delayWet) this.delayWet.gain.setTargetAtTime(master.delaySend * 0.9, now, SMOOTH_TIME);
     if (this.reverbWet) this.reverbWet.gain.setTargetAtTime(master.reverbSend * 0.9, now, SMOOTH_TIME);
-    if (this.delayNode) this.delayNode.delayTime.setTargetAtTime(mapDelayTime(master.bpm), now, SMOOTH_TIME);
+    if (this.delayFeedback) this.delayFeedback.gain.setTargetAtTime(master.delayFeedback * 0.9, now, SMOOTH_TIME);
+    if (this.delayNode) {
+      this.delayNode.delayTime.setTargetAtTime(mapDelayTime(master.bpm, master.delayTimeMode), now, SMOOTH_TIME);
+    }
+
+    // リバーブの room/size はインパルス全体を作り直す必要があるため、変化がある程度まとまった
+    // ときだけ再生成する (ノブをドラッグするたびに毎回作り直すのは無駄なため)。
+    if (
+      this.convolver &&
+      (this.lastAppliedReverbSize === null ||
+        Math.abs(this.lastAppliedReverbSize - master.reverbSize) > REVERB_SIZE_EPSILON)
+    ) {
+      this.convolver.buffer = createReverbImpulse(ctx, mapReverbSize(master.reverbSize));
+      this.lastAppliedReverbSize = master.reverbSize;
+    }
   }
 
   async start(): Promise<void> {
@@ -227,6 +274,7 @@ export class AudioEngine {
     if (this.timer === null) {
       this.timer = setInterval(() => this.scheduler?.tick(this.ctx!.currentTime), TICK_MS);
     }
+    void this.wakeLock.acquire();
   }
 
   stop(): void {
@@ -236,6 +284,21 @@ export class AudioEngine {
     if (this.timer !== null) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+    void this.wakeLock.release();
+  }
+
+  /**
+   * タブ/アプリが再び前面に来たときに呼ぶ。バックグラウンドで AudioContext が
+   * サスペンドされていたら再開し、Wake Lock もブラウザ側で自動解除されるため再取得する。
+   */
+  handleVisibilityChange(): void {
+    if (document.visibilityState !== "visible") return;
+    if (this.ctx?.state === "suspended" && this.store.state.playing) {
+      void this.ctx.resume();
+    }
+    if (this.store.state.playing) {
+      void this.wakeLock.acquire();
     }
   }
 
@@ -272,6 +335,7 @@ export class AudioEngine {
       cutoff: partState.params.cutoff,
       resonance: partState.params.resonance,
       decay: partState.params.decay,
+      vowel: partState.vowel,
       frequency: freq,
     });
   }

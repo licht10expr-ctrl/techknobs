@@ -10,6 +10,7 @@
   --accent-bass: #d868ff;
   --accent-noise: #6fff9e;
   --accent-melody: #7a8cff;
+  --accent-break: #ff9a5a;
   --accent-master: #ffd166;
   color-scheme: dark;
 }
@@ -101,6 +102,7 @@ body {
 .part-panel--bass { border-top: 3px solid var(--accent-bass); }
 .part-panel--noise { border-top: 3px solid var(--accent-noise); }
 .part-panel--melody { border-top: 3px solid var(--accent-melody); }
+.part-panel--break { border-top: 3px solid var(--accent-break); }
 
 .part-panel__header {
   display: flex;
@@ -115,15 +117,16 @@ body {
 }
 
 .mute-solo-button {
-  width: 28px;
-  height: 28px;
+  width: 36px;
+  height: 36px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: #15161b;
   color: var(--text-dim);
-  font-size: 0.75rem;
+  font-size: 0.8rem;
   font-weight: 700;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .mute-solo-button--active.mute-solo-button--mute {
@@ -158,6 +161,12 @@ body {
   border-color: var(--text-dim);
 }
 
+.pattern-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .pattern-input {
   width: 100%;
   background: #0f1014;
@@ -167,11 +176,32 @@ body {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
+  resize: vertical;
+  line-height: 1.5;
 }
 
 .pattern-input--invalid {
   border-color: #ff5d5d;
   color: #ff9d9d;
+}
+
+.evaluate-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.evaluate-button {
+  font-weight: 700;
+  min-height: 36px;
+}
+
+.pattern-error {
+  margin: 0;
+  color: #ff9d9d;
+  font-size: 0.78rem;
+  min-height: 1em;
 }
 
 .steppad {
@@ -181,12 +211,14 @@ body {
 }
 
 .steppad__cell {
-  height: 28px;
+  height: 36px;
+  min-width: 36px;
   border-radius: 6px;
   border: 1px solid var(--border);
   background: #15161b;
   cursor: pointer;
   padding: 0;
+  touch-action: manipulation;
 }
 
 .steppad__cell--on {
@@ -222,16 +254,21 @@ body {
   font-size: 0.85rem;
 }
 
-.arp-row {
+.arp-row,
+.transform-row {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
+  padding-top: 8px;
+  border-top: 1px dashed var(--border);
 }
 
-.arp-row__label {
+.arp-row__label,
+.transform-row__label {
   font-size: 0.8rem;
   color: var(--text-dim);
+  white-space: nowrap;
 }
 
 .live-controls-row,
@@ -281,13 +318,15 @@ body {
 
 .live-keyboard {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
   gap: 4px;
+  -webkit-overflow-scrolling: touch;
 }
 
 .live-keyboard__pad {
-  flex: 1 1 28px;
-  min-width: 28px;
+  flex: 1 1 34px;
+  min-width: 34px;
   height: 48px;
   border-radius: 6px;
   border: 1px solid var(--border);

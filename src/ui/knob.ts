@@ -66,6 +66,11 @@ export class Knob {
     return this.value;
   }
 
+  /** ドラッグ中はストアからの外部同期で値を上書きしないようにするためのフラグ。 */
+  get isDragging(): boolean {
+    return this.dragging;
+  }
+
   /** 外部 (他の UI 操作) からの値同期。onChange は呼ばない。 */
   setValue(value: number): void {
     this.value = clamp(value, this.min, this.max);
