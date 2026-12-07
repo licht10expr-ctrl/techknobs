@@ -1,9 +1,14 @@
 /**
- * PWA 用アイコン (192x192 / 512x512 PNG) を、追加の npm 依存なしで生成するスクリプト。
- * Node 標準の zlib/fs だけで最小限の PNG エンコーダを自前実装している。
- * 見た目はアプリのロータリーノブを模した単純な円形アイコン。
+ * PWA 用アイコン (192x192 / 512x512 PNG、通常版+maskable版) を、追加の npm 依存
+ * なしで生成するスクリプト。Node 標準の zlib/fs だけで最小限の PNG エンコーダを
+ * 自前実装している。見た目はアプリのロータリーノブを模した単純な円形アイコン。
  *
- * 使い方: node scripts/generate-icons.cjs
+ * maskable 版は Android のアダプティブアイコン仕様に合わせ、重要な図形を中央の
+ * 安全領域 (概ね直径80%) に収め、キャンバス全体を不透明な背景色で塗りつぶす。
+ * (通常版も背景は全面塗りつぶしだが、図形自体がキャンバスいっぱいに近いサイズ。
+ *  maskable 版は図形を一回り小さくして、円形/角丸でクロップされても欠けないようにする。)
+ *
+ * 使い方: node scripts/generate-icons.cjs (または npm run icons)
  */
 const fs = require("fs");
 const path = require("path");
@@ -39,14 +44,23 @@ function chunk(type, data) {
   return Buffer.concat([len, typeBuf, data, crcBuf]);
 }
 
-function makeIconPng(size) {
+/**
+ * @param {number} size 出力する正方形アイコンの一辺(px)
+ * @param {{ maskable?: boolean }} [options]
+ *   maskable=true の場合、図形を安全領域(直径80%)に収める分、半径を小さくする。
+ *   背景はどちらのモードでもキャンバス全体を不透明色で塗りつぶす。
+ */
+function makeIconPng(size, options) {
+  const maskable = Boolean(options && options.maskable);
   const width = size;
   const height = size;
   // 各行は「フィルタタイプ(1バイト, 0=none)」+ RGBA(4バイト) * width
   const raw = Buffer.alloc((width * 4 + 1) * height);
   const cx = width / 2;
   const cy = height / 2;
-  const radius = width * 0.46;
+  // maskable: 安全領域(直径80% = 半径40%)にきっちり収まるよう、余裕を持って半径36%にする。
+  // any: 従来どおりキャンバスいっぱいに近い半径46%。
+  const radius = width * (maskable ? 0.36 : 0.46);
   const pointerAngle = -Math.PI / 2 + 0.35;
 
   const bg = [0x15, 0x16, 0x1b];
@@ -62,6 +76,8 @@ function makeIconPng(size) {
       const dx = x - cx;
       const dy = y - cy;
       const d = Math.sqrt(dx * dx + dy * dy);
+      // キャンバス全体を背景色で塗ってから、円形のノブ本体を重ねる
+      // (maskable では円の外側=背景色がそのままクロップされる余白になる)。
       let color;
       if (d > radius) {
         color = bg;
@@ -83,7 +99,7 @@ function makeIconPng(size) {
       raw[idx] = color[0];
       raw[idx + 1] = color[1];
       raw[idx + 2] = color[2];
-      raw[idx + 3] = 255;
+      raw[idx + 3] = 255; // 常に不透明 (maskable の要件: 透過なし)
     }
   }
 
@@ -103,8 +119,15 @@ function makeIconPng(size) {
 
 const outDir = path.join(__dirname, "..", "public", "icons");
 fs.mkdirSync(outDir, { recursive: true });
+
 for (const size of [192, 512]) {
-  const png = makeIconPng(size);
-  fs.writeFileSync(path.join(outDir, `icon-${size}.png`), png);
+  const png = makeIconPng(size, { maskable: false });
+  const file = path.join(outDir, `icon-${size}.png`);
+  fs.writeFileSync(file, png);
   console.log(`wrote public/icons/icon-${size}.png (${png.length} bytes)`);
+
+  const maskablePng = makeIconPng(size, { maskable: true });
+  const maskableFile = path.join(outDir, `icon-maskable-${size}.png`);
+  fs.writeFileSync(maskableFile, maskablePng);
+  console.log(`wrote public/icons/icon-maskable-${size}.png (${maskablePng.length} bytes)`);
 }

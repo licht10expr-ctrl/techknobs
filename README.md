@@ -1,15 +1,22 @@
-# TECHNO KNOBS
+# TECHKNOBS (テックノブズ)
 
-TidalCycles 風のミニ記法と、つまみ操作だけで遊べるブラウザ製テクノシンセです。
-音はすべて Web Audio API でその場合成しており、サンプル音源は一切使いません。
-バックエンドなし・静的ファイルのみで動作します。スケール演奏とスピーカーを
-繋いでの簡易ライブ (DOMMUNE の Algorave 配信のような即興演奏) にも対応しています。
+**tech**(テック) + **techno**(テクノ) + **knobs**(つまみ) のもじりで
+「テックノブズ / TECHKNOBS」。TidalCycles 風のミニ記法と、つまみ操作だけで
+遊べるブラウザ製テクノシンセです。音はすべて Web Audio API でその場合成して
+おり、サンプル音源は一切使いません。バックエンドなし・静的ファイルのみで
+動作します。スケール演奏とスピーカーを繋いでの簡易ライブ (DOMMUNE の
+Algorave 配信のような即興演奏) にも対応しています。
 
-A browser-based techno synth you play entirely with on-screen knobs, inspired by
-TidalCycles' short pattern notation. Every sound is synthesized live via the Web
-Audio API — no samples, no backend, just static files. It also supports
+公開版 (GitHub Pages): https://licht10expr-ctrl.github.io/techknobs/
+
+**TECHKNOBS** — a pun on **tech** + **techno** + **knobs**. A browser-based
+techno synth you play entirely with on-screen knobs, inspired by TidalCycles'
+short pattern notation. Every sound is synthesized live via the Web Audio
+API — no samples, no backend, just static files. It also supports
 scale-locked melodies and a lightweight "plug in a speaker and improvise" live
 performance mode.
+
+Live demo (GitHub Pages): https://licht10expr-ctrl.github.io/techknobs/
 
 ---
 
@@ -26,9 +33,9 @@ performance mode.
 
    表示された URL (例: `http://localhost:5173`) をブラウザ (PC・スマホ両対応) で開きます。
 
-2. 画面上部の **▶ 再生** を1回タップ/クリックすると、BPM128前後の5パート
-   (キック / ハット・ノイズ / アシッドベース / ノイズテクスチャ / メロディ・アルペジオ)
-   のテクノループがすぐに鳴り始めます。
+2. 画面上部の **▶ 再生** を1回タップ/クリックすると、BPM128前後の6パート
+   (キック / ハット・ノイズ / アシッドベース / ノイズテクスチャ / メロディ・アルペジオ /
+   ブレイクビート) のテクノループがすぐに鳴り始めます。
 
 3. 各パートのつまみ (音量・カットオフ・レゾナンス・ディケイ・密度・send) や
    パターン欄、ステップパッドをループを止めずに操作できます。すべての変更は
@@ -184,9 +191,10 @@ DOMMUNE の Algorave 配信のような、その場でコードならぬつま�
   Ctrl+Enter) で反映できます。エラーは日本語でその場に表示され、再生中の音は
   止まりません。
 - **PWA 化**: `manifest.webmanifest` (ホーム画面追加用)、`sw.js` (Service Worker
-  によるオフラインキャッシュ)、`public/icons/icon.svg` (アイコン) を同梱しています。
-  スマホの Chrome で開いて「ホーム画面に追加」すると、ネイティブアプリ風に
-  全画面起動できます (`base: "./"` のままなので、サブパス配信でも相対パスで動作)。
+  によるオフラインキャッシュ)、アイコン (favicon 用 `icon.svg` + 自動生成される
+  PNG/maskable アイコン) を同梱しています。スマホの Chrome で開いて
+  「ホーム画面に追加」すると、ネイティブアプリ風に全画面起動できます
+  (`base: "./"` のままなので、サブパス配信でも相対パスで動作)。
 - **再生継続のための配慮**: 初回のタップ/クリックで `AudioContext` を resume
   します。再生中はできるブラウザでは Screen Wake Lock を取得して画面ロックを防ぎ、
   アプリをバックグラウンドに回して戻ってきたとき (`visibilitychange`) に
@@ -202,13 +210,14 @@ DOMMUNE の Algorave 配信のような、その場でコードならぬつま�
   - TWA を使う場合は Digital Asset Links (`assetlinks.json`) の設置が必要。
   - `AudioContext.setSinkId` は WebView 内では未対応の可能性が高く、その場合は
     既存のフォールバック表示がそのまま効きます (実装変更は不要)。
-  - `public/icons/icon.svg` は SVG のみ同梱しています。Android の厳密な
-    インストール要件向けに実ラスター PNG (192/512) がほしい場合は、
-    追加の npm 依存なしで `node scripts/generate-icons.cjs`
-    (`npm run icons`) を実行すると `public/icons/icon-192.png` /
-    `icon-512.png` が生成されるので、`public/manifest.webmanifest` の
-    `icons` にエントリを追加してください (このセッションでは実行環境の制約により
-    未実行・未コミットです)。
+  - アイコンは `scripts/generate-icons.cjs` (追加の npm 依存なし、Node 標準の
+    zlib/fs のみで PNG を自前生成) で `icon-192.png` / `icon-512.png` /
+    `icon-maskable-192.png` / `icon-maskable-512.png` を生成し、
+    `public/manifest.webmanifest` にも通常用途(any)と Android の
+    アダプティブアイコン用途(maskable, 安全領域に収めたデザイン)の両方を
+    登録済みです。`npm run build` のたびに (`npm run icons` 経由で)
+    自動的に再生成されるので、手動実行は不要です。favicon 用に
+    `public/icons/icon.svg` も残しています。
 
 ### データ構造とスケジューラ
 
@@ -282,6 +291,20 @@ npm run build
 対応しています (一部ブラウザではローカルサーバー経由を推奨。`npm run preview` で
 確認できます)。
 
+#### GitHub Pages への公開
+
+このリポジトリは `https://licht10expr-ctrl.github.io/techknobs/` のような
+**サブパス配信** を想定しています。`base: "./"` が相対パスなので、JS/CSS や
+`manifest.webmanifest` / `sw.js` / アイコンへの参照もサブパス配下でそのまま
+解決されます (Service Worker の登録・スコープ・キャッシュ対象もすべて相対パス
+`./sw.js` 等を使っているため、`/techknobs/` 配下に置かれても正しく自分自身の
+ディレクトリをスコープにします)。
+
+`.github/workflows/pages.yml` に、`main`/`master` への push (および手動実行)
+をトリガーに `npm ci` → `npm test` → `npm run build` → `dist/` を GitHub Pages
+にデプロイするワークフローを用意しています。リポジトリの Settings → Pages で
+Source を "GitHub Actions" に設定すれば、push するだけで公開されます。
+
 ### 既知の制限
 
 - 音源はすべて単一のオシレーター/ノイズバッファ合成のみで、各パートは単音です
@@ -308,14 +331,15 @@ npm run build
   ありません。
 - jux (ステレオ拡張) は同じヒットを2系統 (左右) 発音するぶん、同時発音数が
   増えます。chop を高くした状態でさらに jux を有効にすると、低スペック端末では
-  负荷が高くなることがあります。
+  負荷が高くなることがあります。
 - cutoff の sine LFO は (持続的な波形ではなく) ヒットごとの発音時刻でサンプリング
   した瞬時値をそのヒットのフィルタに焼き込む方式です。ヒット間隔が広いパートでは
   LFO の滑らかさよりも「ヒットごとに段階的に変化する」印象になります。
-- PWA アイコンは SVG のみ同梱しています (`public/icons/icon.svg`)。
-  `node scripts/generate-icons.cjs` (`npm run icons`) で実ラスター PNG も
-  追加npm依存なしで生成できますが、このセッションでは実行環境の制約により
-  未実行です (上記「スマホでのライブコーディング」の節を参照)。
+- PWA アイコン (PNG/maskable 含む) は `npm run build` 時に自動生成されます
+  (`scripts/generate-icons.cjs`、追加 npm 依存なし)。このセッションでは
+  サンドボックスの制約により `npm run build`/`npm run icons` を実際には
+  実行できなかったため、`public/icons/*.png` が実際に生成されることの確認は
+  次回のビルド (ローカルまたは CI) 時に行われます。
 
 ---
 
@@ -329,10 +353,10 @@ npm run dev
 ```
 
 Open the printed URL in any desktop or mobile browser. Tap/click **▶ 再生 (Play)**
-once and a ~128 BPM, 5-part techno loop (kick / hat-noise / acid bass / noise
-texture / melody-arpeggio) starts immediately. Every knob, pattern box, and step
-pad can be touched while the loop keeps playing — changes land on the next
-lookahead window without breaking the groove.
+once and a ~128 BPM, 6-part techno loop (kick / hat-noise / acid bass / noise
+texture / melody-arpeggio / breakbeat) starts immediately. Every knob, pattern
+box, and step pad can be touched while the loop keeps playing — changes land
+on the next lookahead window without breaking the groove.
 
 ### Mini-notation
 
@@ -483,10 +507,10 @@ Toward the end goal of "casual live coding on a phone," this app includes:
   commit with a tap (or Ctrl+Enter on an external keyboard). Errors show in
   Japanese inline without stopping the currently playing audio.
 - **PWA support**: `manifest.webmanifest` (install to home screen), `sw.js`
-  (offline caching via Service Worker), and `public/icons/icon.svg` are
-  included. Open it in mobile Chrome and "Add to Home Screen" for an
-  app-like, fullscreen launch (still works under a sub-path thanks to
-  `base: "./"`).
+  (offline caching via Service Worker), and icons (`icon.svg` favicon plus
+  auto-generated PNG/maskable icons) are included. Open it in mobile Chrome
+  and "Add to Home Screen" for an app-like, fullscreen launch (still works
+  under a sub-path thanks to `base: "./"`).
 - **Staying alive in the background**: the first tap/click resumes the
   `AudioContext`. While playing, it acquires a Screen Wake Lock where
   supported, and on `visibilitychange` (returning from the background) it
@@ -502,12 +526,10 @@ Toward the end goal of "casual live coding on a phone," this app includes:
   - A Digital Asset Links file (`assetlinks.json`) if you go the TWA route.
   - `AudioContext.setSinkId` likely isn't available inside a WebView; the
     existing fallback UI already handles that gracefully, no code changes needed.
-  - Only an SVG icon is bundled (`public/icons/icon.svg`). For stricter Android
-    installability you may want real raster PNGs — run
-    `node scripts/generate-icons.cjs` (`npm run icons`, zero extra npm deps)
-    to produce `public/icons/icon-192.png` / `icon-512.png`, then add them to
-    `public/manifest.webmanifest`'s `icons` array (not run/committed in this
-    session due to this environment's sandboxing — see Known limitations).
+  - PWA icons (PNG + maskable variants) are generated automatically by
+    `npm run build` via `scripts/generate-icons.cjs` (zero extra npm deps) and
+    already registered in `public/manifest.webmanifest`. An `icon.svg`
+    favicon is also bundled.
 
 ### Data model & scheduler
 
@@ -584,6 +606,20 @@ build works with relative paths on GitHub Pages, Netlify, Cloudflare Pages, or
 opened locally (`npm run preview` to check, since some browsers restrict
 `file://` modules).
 
+#### Publishing to GitHub Pages
+
+This repo is set up for **sub-path hosting**, e.g.
+`https://licht10expr-ctrl.github.io/techknobs/`. Because `base: "./"` is
+relative, the JS/CSS bundle as well as `manifest.webmanifest` / `sw.js` /
+icons all resolve correctly under a sub-path (the Service Worker's
+registration, scope, and cached core assets are all relative paths too, so it
+scopes itself to whatever directory it's served from).
+
+`.github/workflows/pages.yml` runs `npm ci` → `npm test` → `npm run build` →
+deploys `dist/` to GitHub Pages on every push to `main`/`master` (or manual
+dispatch). Set the repo's Settings → Pages → Source to "GitHub Actions" and
+pushing is enough to publish.
+
 ### Known limitations
 
 - Each part is monophonic, single-oscillator/noise synthesis — bass and melody
@@ -611,7 +647,9 @@ opened locally (`npm run preview` to check, since some browsers restrict
 - The cutoff sine LFO is sampled once per hit's trigger time (baked into that
   hit's filter), not a continuously modulated waveform — parts with sparse
   hits will sound more "stepped" than smoothly swept.
-- Only an SVG icon ships (`public/icons/icon.svg`). `node scripts/generate-icons.cjs`
-  (`npm run icons`) can produce real raster PNGs with zero extra npm
-  dependencies, but it wasn't run/committed in this session due to this
-  environment's sandboxing (see "Live coding on mobile" above).
+- PWA icon PNGs (incl. maskable) are generated by `scripts/generate-icons.cjs`,
+  chained into `npm run build` via `npm run icons` (zero extra npm
+  dependencies). This session's sandbox didn't allow running any Node/npm
+  command, so the actual `public/icons/*.png` files weren't produced or
+  verified here — they'll be created the next time anyone (or CI) runs
+  `npm run build` or `npm run icons`.

@@ -39,9 +39,9 @@ function main(): void {
   const header = document.createElement("header");
   header.className = "app-header";
   const title = document.createElement("h1");
-  title.textContent = "TECHNO KNOBS";
+  title.textContent = "TECHKNOBS";
   const subtitle = document.createElement("p");
-  subtitle.textContent = "つまみを回すだけでテクノループをライブコーディング風に演奏";
+  subtitle.textContent = "テックノブズ — つまみを回すだけでテクノループをライブコーディング風に演奏";
   header.append(title, subtitle);
 
   const masterPanel = new MasterPanel(store, engine);

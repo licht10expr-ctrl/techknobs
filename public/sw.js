@@ -6,7 +6,7 @@
  *
  * 構造を変えるような変更をしたら CACHE_NAME のバージョンを上げて、古いキャッシュを破棄すること。
  */
-const CACHE_NAME = "techno-knobs-v1";
+const CACHE_NAME = "techknobs-v1";
 const CORE_ASSETS = ["./", "./index.html", "./manifest.webmanifest"];
 
 self.addEventListener("install", (event) => {
