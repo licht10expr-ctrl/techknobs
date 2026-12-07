@@ -199,17 +199,10 @@ DOMMUNE の Algorave 配信のような、その場でコードならぬつま�
   します。再生中はできるブラウザでは Screen Wake Lock を取得して画面ロックを防ぎ、
   アプリをバックグラウンドに回して戻ってきたとき (`visibilitychange`) に
   `AudioContext` の再開と Wake Lock の再取得を自動で行います。
-- **Capacitor 等でのラップを見据えた構成**: Node 専用 API は一切使わず
-  (`src/` 以下はすべてブラウザ標準の Web API のみ)、ビルド成果物は静的ファイルの
-  みです。将来 APK 化する際は、概ね以下が必要になります。
-  - [Capacitor](https://capacitorjs.com/) (`npx cap init` → `npx cap add android`)
-    または Trusted Web Activity (TWA) で `dist/` の成果物をラップする。
-  - Android Studio + Android SDK (Capacitor/TWA のビルドに必須)。
-  - PWA を正式にインストール可能にするには HTTPS でのホスティングが必須
-    (Service Worker・manifest ともに HTTPS か localhost でのみ有効)。
-  - TWA を使う場合は Digital Asset Links (`assetlinks.json`) の設置が必要。
-  - `AudioContext.setSinkId` は WebView 内では未対応の可能性が高く、その場合は
-    既存のフォールバック表示がそのまま効きます (実装変更は不要)。
+- **Capacitor 対応構成**: Node 専用 API は一切使わず (`src/` 以下はすべて
+  ブラウザ標準の Web API のみ)、ビルド成果物は静的ファイルのみなので、
+  [Capacitor](https://capacitorjs.com/) でそのまま Android アプリ (APK) に
+  ラップできます。具体的なビルド手順は次の節を参照してください。
   - アイコンは `scripts/generate-icons.cjs` (追加の npm 依存なし、Node 標準の
     zlib/fs のみで PNG を自前生成) で `icon-192.png` / `icon-512.png` /
     `icon-maskable-192.png` / `icon-maskable-512.png` を生成し、
@@ -218,6 +211,133 @@ DOMMUNE の Algorave 配信のような、その場でコードならぬつま�
     登録済みです。`npm run build` のたびに (`npm run icons` 経由で)
     自動的に再生成されるので、手動実行は不要です。favicon 用に
     `public/icons/icon.svg` も残しています。
+  - `AudioContext.setSinkId` は WebView 内では未対応の可能性が高く、その場合は
+    既存のフォールバック表示がそのまま効きます (実装変更は不要)。
+
+### Android アプリ (APK) のビルドとインストール
+
+PWA に加えて、[Capacitor](https://capacitorjs.com/) 9 で `dist/` 一式を
+そのまま端末内に同梱した、オフラインで動く Android アプリ (デバッグ版 APK)
+としてビルドできます。`android/` ディレクトリは本リポジトリに含まれています
+(`npx cap add android` 済み)。
+
+#### 必要環境
+
+- Node.js 24 以上
+- JDK 21
+- Android SDK (compileSdk / targetSdk ともに **37**、Android SDK Platform 37。
+  Android Studio を
+  入れるのが簡単ですが、コマンドラインツールのみでも可)
+- `android/local.properties` に Android SDK のパスを `sdk.dir=/path/to/sdk`
+  の形で指定する必要があります (このファイルは `.gitignore` 対象で
+  リポジトリには含まれません。各自の環境で作成してください。Android Studio で
+  一度プロジェクトを開けば自動生成されます)。
+
+#### セットアップ
+
+```bash
+npm install
+```
+
+`@capacitor/core` / `@capacitor/cli` / `@capacitor/android` (いずれも 9.1.0)
+が入ります。`android/` が存在しない状態からやり直す場合は、この後
+`npx cap add android` → `npm run android:icons` の順に実行してください
+(`cap add android` は `android/` が存在しない状態でのみ実行できます)。
+
+アイコン/スプラッシュ画面は `npm run android:icons`
+(`scripts/generate-android-icons.cjs`、追加 npm 依存なし) で
+`android/app/src/main/res/` 配下に生成しています。
+
+- **ランチャーアイコン**: `mipmap-*/` にレガシー `ic_launcher`/`ic_launcher_round`
+  と、Android 8+ 向けのアダプティブアイコン `ic_launcher_foreground`/
+  `ic_launcher_background` (`mipmap-anydpi-v26/ic_launcher.xml` が参照)。
+- **スプラッシュ画面**: Capacitor の既定 (白背景+青ロゴ) の代わりに、アプリの
+  暗い背景色 (`#15161b`) 全面+中央にノブのアイコンを配置したデザインに
+  差し替え済みです (`drawable/splash.png`、`drawable-port-*/splash.png`、
+  `drawable-land-*/splash.png` の全密度)。
+- アイコン/スプラッシュを再生成したい場合は `npm run android:icons` を
+  再実行してください (`android/app/src/main/res/` の既存ファイルを
+  上書きします)。
+
+これらはすでにリポジトリに反映済みなので、**通常は手動での調整は不要**です
+(以下は参考: 何が・なぜそうなっているかの説明)。
+
+- **WebView の自動再生制限**: Capacitor 9 は `Bridge.java` 内で
+  `WebSettings.setMediaPlaybackRequiresUserGesture(false)` を標準で呼んでいるため、
+  `MainActivity` を独自に書き換える必要はありません。アプリ内の最初のタップで
+  `AudioContext.resume()` する既存の Web 側の設計と合わせて、音声再生は
+  問題なく動作します。
+- **画面の向き**: `AndroidManifest.xml` の `<activity>` タグに
+  `android:screenOrientation` は指定していません (縦横どちらでも起動・回転
+  できます)。ソフトキーボード表示時にライブコード評価欄が隠れないよう
+  `android:windowSoftInputMode="adjustResize"` を指定済みです。
+- **ステータスバー/ナビゲーションバー**: `MainActivity` は
+  `EdgeToEdge.enable(this)` (AndroidX の edge-to-edge API) を呼んでおり、
+  システムバーは透過してコンテンツがその裏まで描画されます。
+  `res/values/styles.xml` でバーのアイコンを明るい色 (`windowLightStatusBar`/
+  `windowLightNavigationBar` を `false`) にし、万一 edge-to-edge が効かない
+  環境向けのフォールバックとして `statusBarColor`/`navigationBarColor` も
+  透過に設定しています。Web 側 (`src/styles.css`) でも `#app` に
+  `env(safe-area-inset-*)` ぶんの余白を追加しているので、ノッチや
+  ステータスバーの裏にヘッダーやつまみが隠れません。
+- 使われていなかった Android Studio既定のランチャーアイコン素材
+  (`drawable/ic_launcher_background.xml` 等、水色グリッド+ロボットのベクター画像)
+  は削除済みです (`mipmap-anydpi-v26/ic_launcher.xml` は実際には
+  `@mipmap/ic_launcher_foreground`/`ic_launcher_background` の PNG を
+  参照しているため、未参照と確認した上で削除しました)。
+
+#### ビルド
+
+```bash
+npm run android:build
+```
+
+これは `npm run build` (Web アプリのビルド) → `npx cap sync android`
+(`dist/` を `android/app/src/main/assets/public/` へコピーし、Capacitor
+プラグインを同期) → `cd android && ./gradlew assembleDebug` を順に実行します。
+2回目以降、Web 側だけ更新したい場合は `npm run android:sync` だけでも
+`dist/` が同期されます (Gradle ビルドまでは行いません)。
+
+ビルドが成功すると、APK は次の場所に出力されます。
+
+```
+android/app/build/outputs/apk/debug/app-debug.apk
+```
+
+#### スマホへのインストール
+
+- **USB デバッグ経由**: スマホの開発者向けオプションで USB デバッグを
+  有効にして PC と接続し、`adb install -r android/app/build/outputs/apk/debug/app-debug.apk`
+  (Android SDK の platform-tools に入っている `adb` を使用)。
+- **APK を直接転送**: APK ファイルをスマホに送り (クラウドストレージ、
+  USBファイル転送、メール添付など)、ファイルを開いてインストールします。
+  初回は「提供元不明のアプリ」のインストールを許可する設定が必要です
+  (Android のバージョンによって設定場所が異なります)。
+
+#### ライブコーディング時の注意
+
+- Bluetooth スピーカーは **音の遅延 (レイテンシ)** が有線接続より大きくなりがちです。
+  リズムに合わせて即興演奏する用途では、可能であれば有線スピーカー/
+  イヤホンジャックや USB オーディオインターフェースの使用を推奨します。
+- 画面ロックを防ぐ Screen Wake Lock は Android の WebView (Chromium ベース) でも
+  概ね動作しますが、端末の WebView のバージョンが古い場合は非対応のことがあり、
+  その場合は既存の実装どおり黙って失敗し (エラー表示なし)、アプリ自体は
+  通常どおり動作します。
+- 出力デバイス切り替え (`setSinkId`) は WebView 内では使えない可能性が高く、
+  その場合は既存のフォールバック表示 (「対応していません」) がそのまま
+  表示されます。Bluetooth スピーカーの選択自体は Android の設定 (または
+  通知パネルのクイック設定) 側で行ってください。
+
+#### 既知の制限 (Android アプリ版)
+
+- `assembleDebug` でのビルド成功は確認済みですが、**実機での動作確認は
+  まだ行っていません** (スプラッシュ/ステータスバー周りの見た目の変更は
+  このセッションではコード上の調整のみで、実機/エミュレータでの見た目確認は
+  未実施です)。
+- デバッグ版 APK は Android の既定のデバッグ鍵で自己署名されています。
+  配布 (Google Play 等) には別途リリース署名鍵の用意と `assembleRelease` /
+  `bundleRelease` が必要です。
+- 画面の向きは固定していません (縦横どちらでも起動・回転できます)。
 
 ### データ構造とスケジューラ
 
@@ -515,21 +635,90 @@ Toward the end goal of "casual live coding on a phone," this app includes:
   `AudioContext`. While playing, it acquires a Screen Wake Lock where
   supported, and on `visibilitychange` (returning from the background) it
   resumes the `AudioContext` and re-acquires the wake lock automatically.
-- **Capacitor-friendly structure for future native wrapping**: nothing under
-  `src/` uses Node-only APIs — only standard browser Web APIs. To eventually
-  ship an APK, you'd roughly need:
-  - [Capacitor](https://capacitorjs.com/) (`npx cap init` → `npx cap add android`)
-    or a Trusted Web Activity (TWA) wrapping the `dist/` build.
-  - Android Studio + the Android SDK (required by both Capacitor and TWA builds).
-  - HTTPS hosting — required for the Service Worker, manifest, and PWA
-    installability in general.
-  - A Digital Asset Links file (`assetlinks.json`) if you go the TWA route.
-  - `AudioContext.setSinkId` likely isn't available inside a WebView; the
-    existing fallback UI already handles that gracefully, no code changes needed.
-  - PWA icons (PNG + maskable variants) are generated automatically by
-    `npm run build` via `scripts/generate-icons.cjs` (zero extra npm deps) and
-    already registered in `public/manifest.webmanifest`. An `icon.svg`
-    favicon is also bundled.
+- **Capacitor-ready structure**: nothing under `src/` uses Node-only APIs —
+  only standard browser Web APIs — so the app wraps directly into a native
+  Android app via [Capacitor](https://capacitorjs.com/). See the next section
+  for the actual build steps. `AudioContext.setSinkId` likely isn't available
+  inside a WebView; the existing fallback UI already handles that gracefully.
+  PWA icons (PNG + maskable variants) are generated automatically by
+  `npm run build` via `scripts/generate-icons.cjs` (zero extra npm deps).
+
+### Building the Android app (APK)
+
+On top of the PWA, this repo builds into an offline-capable Android app
+(debug APK) via [Capacitor](https://capacitorjs.com/) 9, bundling `dist/`
+directly on-device. The `android/` directory is already part of this repo
+(`npx cap add android` has been run).
+
+**Requirements**: Node.js 24+, JDK 21, Android SDK (compileSdk/targetSdk 37,
+Android SDK Platform 37 — easiest via Android Studio), and an
+`android/local.properties` file with `sdk.dir=/path/to/sdk` (gitignored;
+Android Studio creates it automatically on first open).
+
+**Setup**:
+
+```bash
+npm install
+```
+
+This installs `@capacitor/core` / `@capacitor/cli` / `@capacitor/android`
+(9.1.0). If starting from scratch without `android/`, run `npx cap add
+android` (only while `android/` doesn't exist yet) then `npm run
+android:icons`.
+
+Launcher icons and the splash screen are generated by `npm run android:icons`
+(`scripts/generate-android-icons.cjs`, zero extra deps) into `android/app/src/
+main/res/`: legacy `ic_launcher`/`ic_launcher_round` plus Android 8+ adaptive
+icon layers, and a dark-themed splash screen (app background color + the knob
+icon, replacing Capacitor's default white-background/blue-logo splash) across
+every density/orientation. Re-run it any time to regenerate.
+
+These are already committed to the repo, so **no manual native tweaks are
+needed** — for reference:
+
+- **Autoplay restriction**: Capacitor 9's own `Bridge.java` already calls
+  `WebSettings.setMediaPlaybackRequiresUserGesture(false)`, so no
+  `MainActivity` changes are required; it works together with the existing
+  "resume AudioContext on first tap" design.
+- **Orientation**: no `android:screenOrientation` is set on the `<activity>`
+  (both orientations work). `android:windowSoftInputMode="adjustResize"` is
+  set so the live-code evaluate box isn't covered by the on-screen keyboard.
+- **System bars**: `MainActivity` calls `EdgeToEdge.enable(this)`, so system
+  bars are transparent and content draws behind them. `styles.xml` sets light
+  (white) status/nav bar icons (`windowLightStatusBar`/
+  `windowLightNavigationBar` = false) with a transparent-color fallback, and
+  `src/styles.css` adds `env(safe-area-inset-*)` padding to `#app` so the
+  header/knobs never sit under a notch or status bar.
+- The unused default Android Studio launcher art (teal grid + robot vector
+  drawables) was removed after confirming nothing referenced it — the actual
+  adaptive icon points at the generated `@mipmap/ic_launcher_foreground`/
+  `ic_launcher_background` PNGs instead.
+
+**Build**:
+
+```bash
+npm run android:build
+```
+
+This runs `npm run build` → `npx cap sync android` → `cd android &&
+./gradlew assembleDebug`. The resulting APK is at
+`android/app/build/outputs/apk/debug/app-debug.apk`. Install via `adb install
+-r <path>` over USB debugging, or transfer the APK to the phone and allow
+"install from unknown sources."
+
+**Live-coding notes**: Bluetooth speakers add latency — prefer a wired
+connection for tight rhythmic timing. Screen Wake Lock generally works in
+Android's Chromium-based WebView but fails silently on older WebView
+versions (same behavior as the web version). Output device selection
+(`setSinkId`) likely isn't available in the WebView; switch Bluetooth output
+via Android's system settings instead.
+
+**Known limitations (Android app)**: `assembleDebug` builds successfully, but
+this app hasn't been verified visually/functionally on a real device or
+emulator yet (the splash/status-bar changes in this session were code-only).
+The debug APK is self-signed with Android's default debug key; shipping to
+Google Play would need a release signing key and
+`assembleRelease`/`bundleRelease`. Screen orientation is not locked.
 
 ### Data model & scheduler
 

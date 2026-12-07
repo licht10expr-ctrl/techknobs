@@ -32,7 +32,11 @@ body {
 #app {
   max-width: 1100px;
   margin: 0 auto;
-  padding: 16px 16px 48px;
+  /* Capacitor Android 版は EdgeToEdge.enable() でシステムバーの裏まで描画されるため、
+     ノッチ/ステータスバー/ナビバーに headers や knob が隠れないよう安全領域ぶん加算する。
+     env() 未対応環境ではフォールバック値 (0px) が使われるので通常の Web でも問題ない。 */
+  padding: calc(16px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px))
+    calc(48px + env(safe-area-inset-bottom, 0px)) calc(16px + env(safe-area-inset-left, 0px));
   display: flex;
   flex-direction: column;
   gap: 16px;

@@ -115,8 +115,35 @@ function main(): void {
   document.addEventListener("visibilitychange", () => engine.handleVisibilityChange());
 }
 
+/**
+ * Capacitor (Android/iOS ネイティブシェル) の WebView 内かどうかを判定する。
+ * ネイティブアプリでは dist 一式がすでに端末内に同梱されており、Service Worker
+ * によるオフラインキャッシュは不要 (キャッシュ層が二重になるだけで意味がない)
+ * どころか、WebView 実装によっては SW 登録自体が不安定なことがあるため、
+ * ネイティブシェル内では登録そのものをスキップする。通常の Web/PWA では
+ * 従来どおり登録する。
+ */
+function isCapacitorNativeShell(): boolean {
+  const cap = (window as unknown as { Capacitor?: { isNativePlatform?: () => boolean } }).Capacitor;
+  if (cap) {
+    try {
+      if (typeof cap.isNativePlatform === "function" && cap.isNativePlatform()) return true;
+    } catch {
+      // isNativePlatform が無い/失敗しても、以下のロケーション判定にフォールバックする。
+    }
+    // Capacitor ランタイムが注入されていて、かつ androidScheme=https (既定) で
+    // localhost から配信されている場合もネイティブシェルとみなす。
+    if (location.hostname === "localhost" || location.protocol === "capacitor:" || location.protocol === "file:") {
+      return true;
+    }
+  }
+  // window.Capacitor が無くても capacitor:/file: スキームなら SW は動作しないので登録しない。
+  return location.protocol === "capacitor:" || location.protocol === "file:";
+}
+
 function registerServiceWorker(): void {
   if (!("serviceWorker" in navigator)) return;
+  if (isCapacitorNativeShell()) return;
   window.addEventListener("load", () => {
     navigator.serviceWorker.register("./sw.js").catch(() => {
       // オフライン対応が使えないだけなので、アプリ自体は通常どおり動かす。
